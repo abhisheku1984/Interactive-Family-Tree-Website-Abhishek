@@ -303,6 +303,7 @@ Full walkthrough, with the exact clicks and the env values each host asks for:
 | **History** | Long-form stories drawn from biographies and historical notes |
 | **Admin** | Verify/edit/merge, write-back, duplicate suggestions, validation issue list, storage status, live sync |
 | **Privacy** | `public` / `family` / `private` per record, a consent gate for living people, and unverified records held back |
+| **Standing notice** | A thin band above the header on every page, scrolling slowly in **English and Hindi**, saying the site exists only to preserve family information and asking for correct details so the coming generations know everyone. It pauses when touched or hovered, becomes a still paragraph when the device asks for reduced motion, and is left off printed pages |
 
 ## The family tree
 

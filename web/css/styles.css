@@ -330,6 +330,82 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .sample-banner .container { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .sample-banner strong { font-weight: 700; }
 
+/* ---------- standing disclaimer strip ----------
+   The words are the first thing on the page and never go away: the strip says
+   why the archive exists and asks for accurate details. It moves slowly enough
+   to read, stops the moment a finger or a pointer rests on it, and becomes a
+   still centred paragraph for anyone whose device asks for reduced motion. */
+.disclaimer-strip {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(90deg, var(--navy) 0%, var(--navy-soft) 50%, var(--navy) 100%);
+  border-bottom: 1px solid rgba(201, 162, 39, 0.45);
+  color: var(--gold-pale);
+  font-size: 0.845rem;
+  line-height: 1.5;
+  letter-spacing: 0.012em;
+  -webkit-tap-highlight-color: transparent;
+}
+.disclaimer-strip__track {
+  display: flex;
+  width: max-content;
+  align-items: center;
+  padding: 9px 0;
+  animation: disclaimer-scroll 96s linear infinite;
+  will-change: transform;
+}
+/* Reading beats movement: resting on the band, or tabbing into it, stops it. */
+.disclaimer-strip:hover .disclaimer-strip__track,
+.disclaimer-strip:focus-within .disclaimer-strip__track { animation-play-state: paused; }
+
+.disclaimer-strip__copy {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  flex: none;
+  padding-right: 46px;
+  white-space: nowrap;
+}
+.disclaimer-strip__text { display: inline; }
+.disclaimer-strip__text--hi {
+  /* Devanagari needs its own fallbacks after the Latin stack, or Windows shows boxes. */
+  font-family: "Noto Sans Devanagari", "Nirmala UI", "Mangal", "Kohinoor Devanagari", var(--sans);
+  font-size: 0.93em;
+  line-height: 1.45;
+  letter-spacing: 0;
+  color: #f0e5cb;
+}
+.disclaimer-strip__sep {
+  color: var(--gold-bright);
+  padding: 0 22px;
+  font-size: 0.7em;
+}
+
+@keyframes disclaimer-scroll {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+
+/* Still, wrapped, and fully visible when motion is unwelcome. */
+@media (prefers-reduced-motion: reduce) {
+  .disclaimer-strip__track {
+    width: auto;
+    display: block;
+    animation: none !important;
+    padding: 10px 16px;
+  }
+  .disclaimer-strip__copy {
+    display: block;
+    padding-right: 0;
+    white-space: normal;
+    text-align: center;
+    text-wrap: pretty;
+  }
+  .disclaimer-strip__copy[aria-hidden="true"] { display: none; }
+  .disclaimer-strip__sep { display: none; }
+  .disclaimer-strip__text--hi { display: block; margin-top: 4px; }
+}
+
 /* ---------- hero ---------- */
 .hero {
   padding: clamp(40px, 7vw, 88px) 0 clamp(28px, 4vw, 48px);
@@ -1243,7 +1319,7 @@ table.data .num { font-variant-numeric: tabular-nums; color: var(--muted); }
 }
 
 @media print {
-  .site-header, .site-footer, .tree-toolbar, .toast-region, .sample-banner { display: none; }
+  .site-header, .site-footer, .tree-toolbar, .toast-region, .sample-banner, .disclaimer-strip { display: none; }
   body { background: #fff; }
   .card, .profile-hero { box-shadow: none; }
 }

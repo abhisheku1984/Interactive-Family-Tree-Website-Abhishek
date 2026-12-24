@@ -18,6 +18,26 @@
   </head>
   <body>
     <a class="skip-link" href="#main">Skip to content</a>
+    <!--
+      Written into the document, not injected by a script: it is the first thing a
+      visitor reads, it survives a failed module load, and it still shows with
+      JavaScript switched off. The words are repeated once for the seamless loop;
+      the second copy is hidden from screen readers so it is announced once.
+    -->
+    <div class="disclaimer-strip" id="disclaimer-strip" role="note" aria-label="Why this website exists">
+        <div class="disclaimer-strip__track">
+        <p class="disclaimer-strip__copy">
+          <span class="disclaimer-strip__text" lang="en">This website exists only to preserve information about our family members. Please share correct and complete details — accurate records help the coming generations know every member of our family and keep us all united.</span>
+          <span class="disclaimer-strip__sep" aria-hidden="true">✦</span>
+          <span class="disclaimer-strip__text disclaimer-strip__text--hi" lang="hi">यह वेबसाइट केवल हमारे परिवार के सदस्यों की जानकारी सुरक्षित रखने के लिए है। कृपया सही और पूरी जानकारी दें — सही जानकारी से आने वाली पीढ़ियाँ परिवार के हर सदस्य को जान सकेंगी और हम सब जुड़े रहेंगे।</span>
+        </p>
+        <p class="disclaimer-strip__copy" aria-hidden="true">
+          <span class="disclaimer-strip__text" lang="en">This website exists only to preserve information about our family members. Please share correct and complete details — accurate records help the coming generations know every member of our family and keep us all united.</span>
+          <span class="disclaimer-strip__sep" aria-hidden="true">✦</span>
+          <span class="disclaimer-strip__text disclaimer-strip__text--hi" lang="hi">यह वेबसाइट केवल हमारे परिवार के सदस्यों की जानकारी सुरक्षित रखने के लिए है। कृपया सही और पूरी जानकारी दें — सही जानकारी से आने वाली पीढ़ियाँ परिवार के हर सदस्य को जान सकेंगी और हम सब जुड़े रहेंगे।</span>
+        </p>
+      </div>
+    </div>
     <div id="storage-note" class="sample-banner" hidden></div>
     <header id="site-header" class="site-header"></header>
     <main id="main" class="site-main" tabindex="-1">
