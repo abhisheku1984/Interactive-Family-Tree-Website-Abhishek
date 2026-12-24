@@ -1,0 +1,470 @@
+/**
+ * Client smoke tests: the real ES modules run inside jsdom against the real
+ * Express API. This catches runtime errors a syntax check cannot (bad imports,
+ * undefined helpers, broken render paths) for every page.
+ */
+import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { JSDOM } from 'jsdom';
+
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'family-tree-client-'));
+const dataFile = path.join(tmpDir, 'emulator.json');
+
+process.env.NODE_ENV = 'test';
+process.env.SHEETS_MODE = 'emulator';
+process.env.EMULATOR_DATA_FILE = dataFile;
+process.env.ADMIN_PASSWORD = 'test-admin-password-123';
+process.env.FAMILY_ACCESS_CODE = 'test-family-code';
+process.env.SESSION_SECRET = 'test-session-secret-that-is-long-enough';
+process.env.SECURE_COOKIES = 'false';
+process.env.SHEETS_CACHE_TTL_SECONDS = '0';
+process.env.SITE_NAME = 'The Pasarma Upadhyay Family';
+process.env.FAMILY_NAME = 'Pasarma, Gopalganj, Bihar';
+
+const HEADERS = ['Tree Order', 'Full Name', 'Gender', "Father's Person ID", "Mother's Person ID", 'Person ID', 'Status', 'Privacy Setting', 'Consent to Publish', 'Date of Birth', 'Ancestral Village', 'Profession', 'Biography'];
+const rows = [
+  { 'Full Name': 'Shyam Lal', 'Person ID': 'FAM-000001', Status: 'Verified', 'Privacy Setting': 'public', 'Consent to Publish': 'Yes', 'Date of Birth': '1898', 'Ancestral Village': 'Rampur', Profession: 'Farmer', Biography: 'A long and detailed biography of the eldest recorded ancestor of this family.' },
+  { 'Full Name': 'Sita Devi', "Father's Person ID": '', 'Person ID': 'FAM-000002', Status: 'Verified', 'Privacy Setting': 'public', 'Consent to Publish': 'Yes', 'Date of Birth': '1905', 'Ancestral Village': 'Rampur' },
+  { 'Full Name': 'Ramesh Kumar', "Father's Person ID": 'FAM-000001', "Mother's Person ID": 'FAM-000002', 'Person ID': 'FAM-000003', Status: 'Verified', 'Privacy Setting': 'public', 'Consent to Publish': 'Yes', 'Date of Birth': '1930', Profession: 'Engineer' },
+  { 'Full Name': 'Suresh Kumar', "Father's Person ID": 'FAM-000003', 'Person ID': 'FAM-000004', Status: 'Verified', 'Privacy Setting': 'public', 'Consent to Publish': 'Yes', 'Date of Birth': '1958', Profession: 'Consultant' },
+  { 'Full Name': 'Abhishek Kumar', "Father's Person ID": 'FAM-000004', 'Person ID': 'FAM-000005', Status: 'Verified', 'Privacy Setting': 'public', 'Consent to Publish': 'Yes', 'Date of Birth': '1990', Profession: 'Developer' },
+  { 'Full Name': 'Private Cousin', "Father's Person ID": 'FAM-000004', 'Person ID': 'FAM-000006', Status: 'Verified', 'Privacy Setting': 'private', 'Consent to Publish': 'Yes', 'Date of Birth': '1992' },
+];
+
+let server;
+let base;
+let dom;
+let document;
+let errors = [];
+
+function seed() {
+  return {
+    people: {
+      headers: HEADERS,
+      rows: rows.map((entry, index) => ({ rowNumber: index + 2, cells: HEADERS.map((header) => entry[header] ?? '') })),
+    },
+    relationships: { headers: ['Type', 'From Person ID', 'To Person ID'], rows: [] },
+  };
+}
+
+async function waitFor(predicate, { timeout = 4000, label = 'condition' } = {}) {
+  const started = Date.now();
+  while (Date.now() - started < timeout) {
+    const value = await predicate();
+    if (value) return value;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error(`Timed out waiting for ${label}`);
+}
+
+before(async () => {
+  fs.writeFileSync(dataFile, JSON.stringify(seed(), null, 2));
+
+  const { createApp } = await import('../src/server/app.js');
+  const { createRepository } = await import('../src/server/data/repository.js');
+  const { config } = await import('../src/server/config.js');
+  const app = createApp({ repo: createRepository({ cfg: config }) });
+
+  await new Promise((resolve) => {
+    server = app.listen(0, '127.0.0.1', resolve);
+  });
+  base = `http://127.0.0.1:${server.address().port}`;
+
+  const html = fs.readFileSync(path.join(import.meta.dirname, '../web/index.html'), 'utf8');
+  dom = new JSDOM(html, {
+    url: 'http://localhost/',
+    pretendToBeVisual: true,
+    runScripts: 'outside-only',
+  });
+
+  document = dom.window.document;
+
+  // Expose the browser globals the app modules expect. Some (e.g. navigator)
+  // are getter-only on globalThis in Node and must be redefined, not assigned.
+  for (const key of ['window', 'document', 'Node', 'Element', 'HTMLElement', 'CustomEvent', 'Event', 'KeyboardEvent', 'FormData']) {
+    Object.defineProperty(globalThis, key, { value: dom.window[key] ?? dom.window, configurable: true, writable: true });
+  }
+  globalThis.window.scrollTo = () => {};
+
+  // Relative URLs need an origin in Node's fetch; the app must keep using
+  // same-origin relative paths, which this stub proves. A cookie jar stands in
+  // for the browser's, so signing in actually carries the session forward.
+  const realFetch = globalThis.fetch;
+  let cookieJar = '';
+  globalThis.fetch = async (input, init = {}) => {
+    const url = typeof input === 'string' ? input : input.url;
+    if (!url.startsWith('/')) throw new Error(`Client made a non-relative request: ${url}`);
+    const headers = { ...(init.headers || {}) };
+    if (cookieJar) headers.cookie = cookieJar;
+    const response = await realFetch(`${base}${url}`, { ...init, headers });
+    const setCookie = response.headers.get('set-cookie');
+    if (setCookie) cookieJar = setCookie.split(';')[0];
+    return response;
+  };
+
+  dom.window.addEventListener('error', (event) => errors.push(String(event.error || event.message)));
+  process.on('unhandledRejection', (reason) => errors.push(String(reason)));
+
+  await import('../web/js/app.js');
+});
+
+after(async () => {
+  await new Promise((resolve) => server.close(resolve));
+  dom.window.close();
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+});
+
+test('the shell renders the brand and navigation', async () => {
+  await waitFor(() => document.querySelector('.brand__name'), { label: 'header' });
+  const brand = document.querySelector('.brand__name').textContent;
+  assert.ok(brand.length > 0);
+  const links = [...document.querySelectorAll('.site-nav a')].map((a) => a.textContent);
+  assert.deepEqual(links, ['Overview', 'Family tree', 'Members', 'History', 'Update info', 'Admin']);
+});
+
+test('the home page renders statistics from the API', async () => {
+  await waitFor(() => document.querySelector('.hero h1'), { label: 'hero' });
+  assert.match(document.querySelector('.hero h1').textContent, /Shyam Lal|Family|Archive/i);
+  const stats = [...document.querySelectorAll('.stat__value')].map((node) => node.textContent);
+  assert.equal(stats[0], '5', 'five people are visible publicly (the private cousin is hidden)');
+});
+
+test('titles use the configured site name', async () => {
+  await waitFor(() => document.title.includes('The Pasarma Upadhyay Family'), { label: 'site title' });
+  const { pageTitle } = await import('../web/js/ui.js');
+  pageTitle('Members');
+  assert.equal(document.title, 'Members · The Pasarma Upadhyay Family');
+  pageTitle('');
+  assert.equal(document.title, 'The Pasarma Upadhyay Family');
+
+  const brand = document.querySelector('.brand__name').textContent;
+  assert.equal(brand, 'The Pasarma Upadhyay Family');
+  assert.match(document.querySelector('.brand__sub').textContent, /Gopalganj/);
+});
+
+test('the local-storage note is shown instead of a sample-data warning', () => {
+  const banner = document.getElementById('storage-note');
+  assert.equal(banner.hidden, false);
+  assert.match(banner.textContent, /Family archive/);
+  assert.ok(!/sample/i.test(banner.textContent), 'there is no sample data left to warn about');
+});
+
+test('an empty archive renders the first-run screen, not a wall of zeroes', async () => {
+  const { emptyArchiveView } = await import('../web/js/pages/home.js');
+  const view = emptyArchiveView({ siteName: 'The Rampur Family', formUrl: '' });
+  assert.match(view.textContent, /The story of/);
+  assert.match(view.textContent, /archive is empty/i);
+
+  const primary = [...view.querySelectorAll('a')].find((link) => link.getAttribute('href') === '/update');
+  assert.ok(primary, 'the first-run screen must point at the update page');
+  assert.match(primary.textContent, /Add the first family member/);
+});
+
+test('the tree page draws cards and connectors', async () => {
+  const { navigate } = await import('../web/js/router.js');
+  await navigate('/tree');
+  await waitFor(() => document.querySelectorAll('.tree-node').length, { label: 'tree nodes' });
+
+  const nodes = document.querySelectorAll('.tree-node');
+  assert.equal(nodes.length, 5);
+  assert.ok(document.querySelectorAll('.tree-links path').length > 0, 'connectors should be drawn');
+  assert.ok(![...nodes].some((node) => node.textContent.includes('Private Cousin')), 'private record must not be drawn');
+  assert.ok([...nodes].every((node) => node.textContent.includes('Sri ')), 'every box carries the honorific, while the sheet keeps the plain name');
+});
+
+test('the members page lists people and supports search', async () => {
+  const { navigate } = await import('../web/js/router.js');
+  await navigate('/members');
+  await waitFor(() => document.querySelectorAll('.person-card').length, { label: 'member cards' });
+  assert.equal(document.querySelectorAll('.person-card').length, 5);
+});
+
+test('a person page shows details and clickable relatives', async () => {
+  const { navigate } = await import('../web/js/router.js');
+  await navigate('/person/FAM-000005');
+  await waitFor(() => document.querySelector('.profile-hero__name'), { label: 'profile' });
+
+  assert.equal(document.querySelector('.profile-hero__name').textContent, 'Sri Abhishek Kumar');
+  const relations = document.querySelectorAll('.person-chip');
+  assert.ok(relations.length >= 1, 'relatives should be rendered as chips');
+  assert.ok([...relations].some((chip) => chip.getAttribute('href') === '/person/FAM-000004'));
+
+  const bodyText = document.querySelector('main').textContent;
+  assert.ok(!bodyText.includes('@example.com'), 'no contact details for visitors');
+});
+
+test('a private record shows a restricted message rather than failing', async () => {
+  const { navigate } = await import('../web/js/router.js');
+  await navigate('/person/FAM-000006');
+  await waitFor(() => document.querySelector('h1'), { label: 'restricted page' });
+  assert.match(document.querySelector('main').textContent, /not public|Restricted/i);
+});
+
+test('the history page lists long-form stories', async () => {
+  const { navigate } = await import('../web/js/router.js');
+  await navigate('/history');
+  await waitFor(() => document.querySelectorAll('.story').length, { label: 'stories' });
+  assert.equal(document.querySelectorAll('.story').length, 1);
+  assert.match(document.querySelector('.story').textContent, /Shyam Lal/);
+});
+
+test('the update page asks for the family code when locked', async () => {
+  const { navigate } = await import('../web/js/router.js');
+  await navigate('/update');
+  await waitFor(() => document.querySelector('h1')?.textContent.includes('Update'), { label: 'update page' });
+  assert.match(document.querySelector('main').textContent, /family access code/i);
+  assert.ok(!document.querySelector('.tabs'), 'no editor before unlocking');
+});
+
+test('the family access dialog opens, and the code typed into it unlocks editing', async () => {
+  // Regression: the dialog's Cancel button referenced its own closer before that
+  // closer was initialised, so opening it threw
+  // "Cannot access 'close' before initialization" and the gate could not be passed.
+  const trigger = [...document.querySelectorAll('button')].find((node) => /Enter access code/i.test(node.textContent));
+  assert.ok(trigger, 'the gate offers a way to enter the code');
+  trigger.click();
+
+  const dialog = await waitFor(() => document.querySelector('[role="dialog"]'), { label: 'access dialog' });
+  assert.match(dialog.textContent, /Records marked family-only/i);
+
+  const input = dialog.querySelector('input[type="password"]');
+  assert.ok(input, 'the dialog asks for the code');
+  input.value = 'test-family-code';
+
+  const unlock = [...dialog.querySelectorAll('button')].find((node) => node.textContent.trim() === 'Unlock');
+  assert.ok(unlock, 'the dialog has an Unlock button');
+  unlock.click();
+
+  await waitFor(() => !document.querySelector('[role="dialog"]'), { label: 'dialog closes' });
+  await waitFor(() => document.querySelector('.tabs'), { label: 'editor unlocked' });
+});
+
+test('a confirmation dialog opens and settles without the closer bug', async () => {
+  const { confirmDialog } = await import('../web/js/ui.js');
+  const answer = confirmDialog({ title: 'Delete record', message: 'This cannot be undone.' });
+
+  const dialog = await waitFor(() => document.querySelector('[role="dialog"]'), { label: 'confirm dialog' });
+  assert.match(dialog.textContent, /Delete record/);
+
+  const cancel = [...dialog.querySelectorAll('button')].find((node) => node.textContent.trim() === 'Cancel');
+  cancel.click();
+  assert.equal(await answer, false);
+  await waitFor(() => !document.querySelector('[role="dialog"]'), { label: 'dialog closed' });
+});
+
+test('a family member can edit a record from the update page', async () => {
+  const { api } = await import('../web/js/api.js');
+  const { loadSession } = await import('../web/js/state.js');
+  const { render } = await import('../web/js/router.js');
+
+  await api.unlockFamily('test-family-code');
+  await loadSession();
+  // Already on /update from the previous test, so re-render rather than navigate.
+  await render();
+  await waitFor(() => document.querySelector('.tabs'), { label: 'editor tabs' });
+
+  // The directory lists everyone the family tier can see.
+  await waitFor(() => document.querySelectorAll('.person-pick').length, { label: 'person picks' });
+  const pick = [...document.querySelectorAll('.person-pick')].find((node) => node.textContent.includes('Abhishek Kumar'));
+  assert.ok(pick, 'the person to edit should be listed');
+  pick.click();
+
+  await waitFor(() => document.querySelector('form input[name="fullName"]'), { label: 'edit form' });
+  // Parents come first: continue past step 1 before the details are editable.
+  const continueToDetails = [...document.querySelectorAll('button')].find((node) => /Continue to the details/i.test(node.textContent));
+  assert.ok(continueToDetails, 'step 1 offers a way forward');
+  continueToDetails.click();
+  await waitFor(() => !document.querySelector('form input[name="fullName"]').closest('[hidden]'), { label: 'details revealed' });
+
+  const nameInput = document.querySelector('form input[name="fullName"]');
+  assert.equal(nameInput.value, 'Abhishek Kumar');
+
+  // Change the profession and save: the record updates, no reload needed.
+  const profession = document.querySelector('form input[name="profession"]');
+  profession.value = 'Architect';
+  document.querySelector('form').dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
+
+  await waitFor(() => window.location.pathname.startsWith('/person/'), { label: 'redirect to profile' });
+  await waitFor(() => document.body.textContent.includes('Architect'), { label: 'updated profession' });
+  const { api: apiAfter } = await import('../web/js/api.js');
+  const fresh = await apiAfter.person('FAM-000005');
+  assert.equal(fresh.person.profession, 'Architect');
+});
+
+test('adding someone new starts with the parents and cannot skip them', async () => {
+  const { navigate } = await import('../web/js/router.js');
+  await navigate('/update');
+  await waitFor(() => document.querySelector('.tabs'), { label: 'editor' });
+
+  const createTab = [...document.querySelectorAll('.tab')].find((node) => /Add someone new/i.test(node.textContent));
+  assert.ok(createTab, 'the create tab exists');
+  createTab.click();
+  await waitFor(() => document.querySelector('form').textContent.includes('Who are this person'), { label: 'parents step' });
+
+  // Step 1 is the only thing on screen.
+  assert.ok(document.querySelector('form input[name="fullName"]').closest('[hidden]'), 'details are hidden behind step 1');
+  assert.ok(document.querySelector('form select[name="fatherId"]'), 'a father can be chosen');
+  assert.ok(document.querySelector('form select[name="motherId"]'), 'a mother can be chosen');
+
+  // Trying to continue without answering says why.
+  const advance = [...document.querySelectorAll('button')].find((node) => /Continue to this person/i.test(node.textContent));
+  assert.ok(advance, 'step 1 offers a way forward');
+  advance.click();
+  await waitFor(() => document.querySelector('form').textContent.includes('Choose at least one parent'), { label: 'parents required' });
+  assert.ok(document.querySelector('form input[name="fullName"]').closest('[hidden]'), 'still hidden until answered');
+
+  // Choosing a parent opens the details.
+  document.querySelector('form select[name="fatherId"]').value = 'FAM-000005';
+  advance.click();
+  await waitFor(() => !document.querySelector('form input[name="fullName"]').closest('[hidden]'), { label: 'details revealed' });
+  assert.match(document.querySelector('form').textContent, /Father: Sri Abhishek Kumar/i, 'the chosen parent is summarised');
+});
+
+test('a mother who is not in the archive can be added while adding a child', async () => {
+  const { navigate } = await import('../web/js/router.js');
+  const { api } = await import('../web/js/api.js');
+
+  await navigate('/members');
+  await navigate('/update');
+  await waitFor(() => document.querySelector('.tabs'), { label: 'update page' });
+
+  const createTab = [...document.querySelectorAll('.tab')].find((node) => /Add someone new/i.test(node.textContent));
+  createTab.click();
+  await waitFor(() => document.querySelector('select[name="motherId"]'), { label: 'mother picker' });
+
+  // All twenty Vansavali records are men, so there is nobody to pick as a mother.
+  const addMother = [...document.querySelectorAll('.parent-add__link button')].find((node) => /Add the mother/i.test(node.textContent));
+  assert.ok(addMother, 'the mother picker offers to create a new record');
+  addMother.click();
+
+  const panel = await waitFor(() => document.querySelector('.parent-add:not([hidden])'), { label: 'add-parent panel' });
+  assert.match(panel.textContent, /mother/i);
+  panel.querySelector('input[name="newParentName"]').value = 'Kamla Devi';
+  [...panel.querySelectorAll('button')].find((node) => /Add her and choose/i.test(node.textContent)).click();
+
+  const motherSelect = document.querySelector('select[name="motherId"]');
+  await waitFor(() => {
+    const chosen = motherSelect.options[motherSelect.selectedIndex];
+    return chosen && chosen.textContent.includes('Smt. Kamla Devi');
+  }, { label: 'the new mother is chosen' });
+
+  const newMotherId = motherSelect.value;
+  assert.match(newMotherId, /^FAM-/);
+  assert.ok(motherSelect.querySelector(`option[value="${newMotherId}"]`).textContent.includes('Smt. Kamla Devi'));
+
+  // The record really exists, as a woman, saved from this page.
+  const created = await api.person(newMotherId);
+  assert.equal(created.person.fullName, 'Kamla Devi');
+  assert.equal(created.person.gender, 'female');
+
+  // Step 1 is now answered, so the details open.
+  [...document.querySelectorAll('button')].find((node) => /Continue to this person/i.test(node.textContent)).click();
+  await waitFor(() => !document.querySelector('form input[name="fullName"]').closest('[hidden]'), { label: 'details revealed' });
+  assert.match(document.querySelector('form').textContent, /Mother: Smt. Kamla Devi/i);
+});
+
+test('the admin dashboard opens and renders every tab after signing in', async () => {
+  const { api } = await import('../web/js/api.js');
+  const { applySession } = await import('../web/js/state.js');
+  const { navigate } = await import('../web/js/router.js');
+
+  const payload = await api.loginAdmin('test-admin-password-123');
+  assert.equal(payload.tier, 'admin');
+  applySession(payload);
+
+  await navigate('/admin');
+  await waitFor(() => document.querySelector('.admin-shell'), { label: 'admin dashboard' });
+
+  const main = document.querySelector('main');
+  assert.ok(!/Administrator sign-in/.test(main.textContent), 'the login screen must be gone');
+  assert.ok(main.textContent.includes('Total records'));
+
+  // Each tab renders without throwing, including on the seeded records.
+  const tabs = [...document.querySelectorAll('.admin-nav__item')];
+  assert.equal(tabs.length, 5);
+  for (const tab of tabs) {
+    tab.click();
+    await waitFor(() => document.querySelector('.admin-panel'), { label: `panel for ${tab.textContent}` });
+  }
+
+  // Sign back out to the family tier and leave /admin so the next test's
+  // navigation actually re-renders.
+  await api.logout();
+  const family = await api.unlockFamily('test-family-code');
+  applySession(family);
+  await navigate('/');
+});
+
+test('an administrator can rearrange the boxes on the tree page', async () => {
+  const { api } = await import('../web/js/api.js');
+  const { applySession } = await import('../web/js/state.js');
+  const { navigate } = await import('../web/js/router.js');
+
+  const payload = await api.loginAdmin('test-admin-password-123');
+  applySession(payload);
+
+  // Leave /tree before coming back, otherwise the router treats it as a no-op.
+  await navigate('/members');
+  await navigate('/tree');
+  await waitFor(() => document.querySelectorAll('.tree-node').length, { label: 'tree nodes' });
+
+  const arrangeToggle = [...document.querySelectorAll('.tree-toolbar button')].find((node) => /Arrange boxes/i.test(node.textContent));
+  assert.ok(arrangeToggle, 'administrators see an arrange control');
+  assert.equal(arrangeToggle.getAttribute('aria-pressed'), 'false');
+
+  arrangeToggle.click();
+  assert.equal(arrangeToggle.getAttribute('aria-pressed'), 'true', 'the control reports that arranging is on');
+  assert.ok(/left or right/i.test(document.querySelector('.tree-arrange__note').textContent), 'the page explains what to do');
+
+  // The two oldest people share the first generation, drawn oldest first.
+  const firstRowBefore = [...document.querySelectorAll('.tree-node')]
+    .filter((node) => ['FAM-000001', 'FAM-000002'].includes(node.dataset.personId))
+    .sort((a, b) => Number.parseFloat(a.style.left) - Number.parseFloat(b.style.left))
+    .map((node) => node.dataset.personId);
+  assert.deepEqual(firstRowBefore, ['FAM-000001', 'FAM-000002']);
+
+  document.querySelector('.tree-node[data-person-id="FAM-000001"]').click();
+  await waitFor(() => document.querySelector('.tree-node[data-person-id="FAM-000001"]').classList.contains('is-match'), { label: 'selection' });
+
+  const right = [...document.querySelectorAll('.tree-arrange__nudge button')].find((node) => /Right/i.test(node.textContent));
+  assert.ok(right, 'the selected box can be nudged right');
+  right.click();
+  await waitFor(() => /saved/i.test(document.querySelector('.tree-arrange__note').textContent), { label: 'arrangement saved' });
+
+  const after = await api.tree();
+  const orders = Object.fromEntries(after.nodes.map((node) => [node.personId, node.treeOrder]));
+  assert.equal(orders['FAM-000002'], 0, 'the other box took the first place');
+  assert.equal(orders['FAM-000001'], 10, 'the moved box sits second');
+
+  const firstRowAfter = [...document.querySelectorAll('.tree-node')]
+    .filter((node) => ['FAM-000001', 'FAM-000002'].includes(node.dataset.personId))
+    .sort((a, b) => Number.parseFloat(a.style.left) - Number.parseFloat(b.style.left))
+    .map((node) => node.dataset.personId);
+  assert.deepEqual(firstRowAfter, ['FAM-000002', 'FAM-000001'], 'the boxes are redrawn in the new order');
+
+  // Reset puts the automatic order back, so later visitors see the archive's own ordering.
+  const reset = [...document.querySelectorAll('.tree-arrange__nudge button')].find((node) => /Reset/i.test(node.textContent));
+  reset.click();
+  await waitFor(() => /cleared/i.test(document.querySelector('.tree-arrange__note').textContent), { label: 'arrangement cleared' });
+  const cleared = await api.tree();
+  assert.ok(cleared.nodes.every((node) => node.treeOrder === null), 'no stored positions are left');
+
+  await api.logout();
+  const family = await api.unlockFamily('test-family-code');
+  applySession(family);
+  await navigate('/');
+});
+
+test('the admin page asks for a password when not signed in', async () => {
+  const { navigate } = await import('../web/js/router.js');
+  await navigate('/admin');
+  await waitFor(() => document.querySelector('input[type="password"]'), { label: 'admin login' });
+  assert.match(document.querySelector('main').textContent, /Administrator sign-in/);
+});
+
+test('no uncaught client errors occurred while rendering every page', () => {
+  assert.deepEqual(errors, []);
+});

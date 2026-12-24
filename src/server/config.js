@@ -1,0 +1,244 @@
+/**
+ * Configuration loader.
+ *
+ * Reads .env (without a dependency), validates it, and exposes a frozen
+ * config object. Credentials are read here and never serialised to the client.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+
+export const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+
+/** Minimal .env parser: KEY=VALUE, # comments, optional single/double quotes. */
+function parseEnvFile(text) {
+  const out = {};
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    const eq = line.indexOf('=');
+    if (eq === -1) continue;
+    const key = line.slice(0, eq).trim();
+    let value = line.slice(eq + 1).trim();
+    if (
+      (value.startsWith('"') && value.endsWith('"') && value.length >= 2) ||
+      (value.startsWith("'") && value.endsWith("'") && value.length >= 2)
+    ) {
+      value = value.slice(1, -1);
+    }
+    out[key] = value;
+  }
+  return out;
+}
+
+function loadEnvFile(file) {
+  try {
+    if (!fs.existsSync(file)) return {};
+    return parseEnvFile(fs.readFileSync(file, 'utf8'));
+  } catch {
+    return {};
+  }
+}
+
+function resolveEnvPath() {
+  const explicit = process.env.ENV_FILE;
+  if (explicit) return path.resolve(ROOT_DIR, explicit);
+  if (process.env.NODE_ENV === 'test') return path.join(ROOT_DIR, '.env.test');
+  return path.join(ROOT_DIR, '.env');
+}
+
+const fileEnv = loadEnvFile(resolveEnvPath());
+
+// Publish .env values to process.env so modules that read it directly (the
+// logger, for instance) see the same configuration. Real environment variables
+// still win.
+for (const [key, value] of Object.entries(fileEnv)) {
+  if (process.env[key] === undefined) process.env[key] = value;
+}
+
+/** process.env wins over .env so deployments can override the file. */
+function read(key, fallback = '') {
+  const fromProcess = process.env[key];
+  if (fromProcess !== undefined && fromProcess !== '') return fromProcess;
+  const fromFile = fileEnv[key];
+  if (fromFile !== undefined && fromFile !== '') return fromFile;
+  return fallback;
+}
+
+function readInt(key, fallback) {
+  const raw = read(key, '');
+  if (raw === '') return fallback;
+  const n = Number.parseInt(raw, 10);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function readBool(key, fallback = false) {
+  const raw = read(key, '').toLowerCase();
+  if (raw === '') return fallback;
+  return ['1', 'true', 'yes', 'on'].includes(raw);
+}
+
+const nodeEnv = read('NODE_ENV', 'development');
+const isProduction = nodeEnv === 'production';
+
+function generateEphemeralSecret() {
+  const secret = crypto.randomBytes(32).toString('hex');
+  return secret;
+}
+
+let sessionSecret = read('SESSION_SECRET', '');
+let sessionSecretIsEphemeral = false;
+if (!sessionSecret) {
+  sessionSecret = generateEphemeralSecret();
+  sessionSecretIsEphemeral = true;
+}
+
+const rawSheetsMode = (read('SHEETS_MODE', 'local') || 'local').toLowerCase();
+// 'emulator' was the old name for local file storage; keep old .env files working.
+const sheetsMode = rawSheetsMode === 'emulator' ? 'local' : rawSheetsMode;
+
+export const config = Object.freeze({
+  env: nodeEnv,
+  isProduction,
+  isTest: nodeEnv === 'test',
+  port: readInt('PORT', 3000),
+  host: read('HOST', '0.0.0.0'),
+
+  site: Object.freeze({
+    name: read('SITE_NAME', 'Our Family Heritage'),
+    familyName: read('FAMILY_NAME', ''),
+  }),
+
+  sheets: Object.freeze({
+    mode: sheetsMode,
+    spreadsheetId: read('SPREADSHEET_ID', ''),
+    peopleSheet: read('PEOPLE_SHEET_NAME', 'People'),
+    relationshipsSheet: read('RELATIONSHIPS_SHEET_NAME', 'Relationships'),
+    credentialsPath: path.resolve(ROOT_DIR, read('GOOGLE_APPLICATION_CREDENTIALS', './credentials/service-account.json')),
+    appsScriptUrl: read('APPS_SCRIPT_URL', ''),
+    appsScriptSecret: read('APPS_SCRIPT_SHARED_SECRET', ''),
+    cacheTtlSeconds: Math.max(0, readInt('SHEETS_CACHE_TTL_SECONDS', 60)),
+    maxTreeNodes: Math.max(0, readInt('MAX_TREE_NODES', 0)),
+    // Writing back is the whole point of local storage, but it must be opted
+    // into for Google Sheets, where it needs Editor access.
+    writeBack: readBool('SHEETS_WRITE_BACK', sheetsMode === 'local'),
+    localFile: path.resolve(
+      ROOT_DIR,
+      read('LOCAL_DATA_FILE', read('EMULATOR_DATA_FILE', './data/family.json')),
+    ),
+  }),
+
+  auth: Object.freeze({
+    adminPassword: read('ADMIN_PASSWORD', ''),
+    adminPasswordHash: read('ADMIN_PASSWORD_HASH', ''),
+    familyAccessCode: read('FAMILY_ACCESS_CODE', ''),
+    sessionSecret,
+    sessionSecretIsEphemeral,
+    sessionTtlHours: Math.max(1, readInt('SESSION_TTL_HOURS', 12)),
+    cookieName: read('SESSION_COOKIE_NAME', 'ft_session'),
+    secureCookies: readBool('SECURE_COOKIES', isProduction),
+    // 'auto' = SameSite=None when served over HTTPS (required when the site is
+    // embedded in a preview pane or any other site), Lax over plain HTTP.
+    // Override with COOKIE_SAME_SITE=lax|strict|none.
+    sameSite: (read('COOKIE_SAME_SITE', 'auto') || 'auto').toLowerCase(),
+  }),
+
+  limits: Object.freeze({
+    loginWindowMs: 15 * 60 * 1000,
+    loginMaxAttempts: 8,
+    jsonBodyLimit: '256kb',
+  }),
+
+  // Who may change records through the website itself.
+  contributions: Object.freeze({
+    enabled: readBool('CONTRIBUTIONS_ENABLED', true),
+    requireFamilyCode: readBool('CONTRIBUTIONS_REQUIRE_FAMILY_CODE', true),
+    // true = a family member's edit is live immediately.
+    // false = edits are written as Pending for an administrator to approve.
+    autoVerify: readBool('CONTRIBUTIONS_AUTO_VERIFY', true),
+    perHour: Math.max(1, readInt('CONTRIBUTIONS_PER_HOUR', 30)),
+  }),
+
+  // Optional: commit a copy of the archive into a (private) GitHub repository.
+  github: Object.freeze({
+    backupRepo: read('GITHUB_BACKUP_REPO', ''),
+    backupToken: read('GITHUB_BACKUP_TOKEN', ''),
+    backupBranch: read('GITHUB_BACKUP_BRANCH', 'main'),
+    backupPath: read('GITHUB_BACKUP_PATH', 'data/family.json'),
+    autoBackup: readBool('GITHUB_AUTO_BACKUP', false),
+  }),
+
+  security: Object.freeze({
+    // Nothing may frame the site by default (clickjacking defence). Hosted
+    // preview panes opt in via FRAME_ANCESTORS; production must stay 'self'.
+    frameAncestors: read('FRAME_ANCESTORS', isProduction ? "'self'" : "'self' https:"),
+  }),
+});
+
+/**
+ * Fail fast with actionable messages instead of a confusing runtime error
+ * halfway through a request.
+ */
+export function validateConfig(cfg = config) {
+  const problems = [];
+
+  if (!['local', 'service-account', 'apps-script'].includes(cfg.sheets.mode)) {
+    problems.push(
+      `SHEETS_MODE="${cfg.sheets.mode}" is not recognised. Use "local" (data stored on this server), "service-account", or "apps-script".`,
+    );
+  }
+
+  if (cfg.sheets.mode === 'service-account') {
+    if (!cfg.sheets.spreadsheetId) {
+      problems.push('SHEETS_MODE=service-account requires SPREADSHEET_ID (the id between /d/ and /edit in the sheet URL).');
+    }
+    if (!fs.existsSync(cfg.sheets.credentialsPath)) {
+      problems.push(
+        `SHEETS_MODE=service-account requires a readable service-account key at ${cfg.sheets.credentialsPath} (set GOOGLE_APPLICATION_CREDENTIALS).`,
+      );
+    }
+  }
+
+  if (cfg.sheets.mode === 'apps-script') {
+    if (!cfg.sheets.appsScriptUrl) problems.push('SHEETS_MODE=apps-script requires APPS_SCRIPT_URL.');
+    if (!cfg.sheets.appsScriptSecret) problems.push('SHEETS_MODE=apps-script requires APPS_SCRIPT_SHARED_SECRET.');
+  }
+
+  if (cfg.isProduction) {
+    if (cfg.auth.sessionSecretIsEphemeral) {
+      problems.push('SESSION_SECRET must be set in production (sessions would be invalidated on every restart).');
+    }
+    if (!cfg.auth.adminPassword && !cfg.auth.adminPasswordHash) {
+      problems.push('Set ADMIN_PASSWORD or ADMIN_PASSWORD_HASH — the admin dashboard would be unreachable.');
+    }
+    if (!cfg.auth.secureCookies) {
+      problems.push('SECURE_COOKIES must be enabled in production (serve over HTTPS).');
+    }
+  } else {
+    if (!cfg.auth.adminPassword && !cfg.auth.adminPasswordHash) {
+      problems.push('No ADMIN_PASSWORD set — the admin dashboard is disabled until you set one.');
+    }
+    if (!cfg.auth.familyAccessCode) {
+      problems.push('No FAMILY_ACCESS_CODE set — family-only records will be hidden from everyone but admins.');
+    }
+  }
+
+  if (cfg.auth.adminPassword && cfg.auth.adminPassword.length < 12) {
+    problems.push('ADMIN_PASSWORD must be at least 12 characters.');
+  }
+
+  return problems;
+}
+
+export const warnings = [];
+if (config.auth.sessionSecretIsEphemeral) {
+  warnings.push(
+    'SESSION_SECRET is not set; an ephemeral secret was generated. Sessions will not survive a restart.',
+  );
+}
+if (config.sheets.mode === 'local') {
+  warnings.push(
+    `Records are stored in ${config.sheets.localFile} on this server. Back that file up; set SHEETS_MODE=service-account to use a Google Sheet instead.`,
+  );
+}

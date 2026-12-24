@@ -1,0 +1,136 @@
+import express from 'express';
+import { config } from '../config.js';
+import { asyncHandler, requireCsrf, requireTier } from '../middleware.js';
+import { badRequest } from '../lib/errors.js';
+
+export function createAdminRouter(repo) {
+  const router = express.Router();
+
+  router.use(requireTier('admin'));
+
+  /** Download the whole archive as JSON. Contains contact details: admin only. */
+  router.get(
+    '/export',
+    asyncHandler(async (req, res) => {
+      const data = await repo.exportData();
+      const stamp = new Date().toISOString().slice(0, 10);
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="family-archive-${stamp}.json"`);
+      res.setHeader('Cache-Control', 'no-store');
+      res.send(`${JSON.stringify(data, null, 2)}\n`);
+    }),
+  );
+
+  router.get('/backup/status', (req, res) => {
+    const status = req.app.locals.backups?.status() || { configured: false };
+    res.json({
+      ...status,
+      autoBackup: config.github.autoBackup,
+      path: config.github.backupPath,
+      branch: config.github.backupBranch,
+    });
+  });
+
+  router.post(
+    '/backup/github',
+    requireCsrf(),
+    asyncHandler(async (req, res) => {
+      const backup = req.app.locals.backup;
+      if (!backup?.configured) {
+        return res.status(501).json({
+          error: {
+            code: 'backup_not_configured',
+            message:
+              'GitHub backup is not set up. Add GITHUB_BACKUP_REPO=owner/repository and GITHUB_BACKUP_TOKEN to the server environment, restart, then try again.',
+          },
+        });
+      }
+      const data = await repo.exportData();
+      const result = await backup.commit(JSON.stringify(data, null, 2), {
+        message: `Family archive backup (${new Date().toISOString()})`,
+      });
+      res.json({ ok: true, ...result });
+    }),
+  );
+
+  router.get(
+    '/overview',
+    asyncHandler(async (req, res) => {
+      const payload = await repo.adminOverview();
+      res.json({ ...payload, fields: repo.fieldLabels });
+    }),
+  );
+
+  router.post(
+    '/sync',
+    requireCsrf(),
+    asyncHandler(async (req, res) => {
+      repo.invalidate();
+      const snapshot = await repo.getSnapshot({ force: true });
+      res.json({
+        ok: true,
+        revision: snapshot.meta.revision,
+        people: snapshot.graph.size,
+        issues: snapshot.issueSummary,
+        fetchedAt: snapshot.meta.fetchedAt,
+      });
+    }),
+  );
+
+  /** Save the tree's left-to-right arrangement (Arrange mode on /tree). */
+  router.post(
+    '/tree/order',
+    requireCsrf(),
+    asyncHandler(async (req, res) => {
+      const entries = req.body?.entries;
+      const result = await repo.setTreeOrder(entries);
+      res.json(result);
+    }),
+  );
+
+  router.patch(
+    '/person/:personId',
+    requireCsrf(),
+    asyncHandler(async (req, res) => {
+      const patch = req.body?.patch;
+      if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
+        throw badRequest('Send { patch: { field: value, ... } }.');
+      }
+      const result = await repo.updatePerson(req.params.personId, patch, { actor: req.session?.role ?? 'admin' });
+      res.json({ ok: true, ...result });
+    }),
+  );
+
+  router.post(
+    '/person/:personId/verify',
+    requireCsrf(),
+    asyncHandler(async (req, res) => {
+      const status = String(req.body?.status ?? 'verified');
+      const result = await repo.verifyPerson(req.params.personId, status, { actor: req.session?.role ?? 'admin' });
+      res.json({ ok: true, ...result });
+    }),
+  );
+
+  router.post(
+    '/merge',
+    requireCsrf(),
+    asyncHandler(async (req, res) => {
+      const primaryId = String(req.body?.primaryId ?? '');
+      const duplicateId = String(req.body?.duplicateId ?? '');
+      if (!primaryId || !duplicateId) throw badRequest('Both primaryId and duplicateId are required.');
+      const result = await repo.mergePeople(primaryId, duplicateId, { actor: req.session?.role ?? 'admin' });
+      res.json({ ok: true, ...result });
+    }),
+  );
+
+  router.post(
+    '/assign-ids',
+    requireCsrf(),
+    asyncHandler(async (req, res) => {
+      const result = await repo.assignMissingIds({ actor: req.session?.role ?? 'admin' });
+      res.json({ ok: true, ...result });
+    }),
+  );
+
+  return router;
+}

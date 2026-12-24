@@ -1,1 +1,307 @@
-# Interactive-Family-Tree-Website-Abhishek
+# Interactive Family Tree
+
+A private family archive with its own editing page. Relatives open **Update
+info**, find their record, correct it, and the change is live on the site
+immediately — tree, directory, profiles and history all read from the same
+store, so nothing has to be re-imported or rebuilt.
+
+Records live either in a **JSON file on the server** (the default — no Google
+account needed) or in a **Google Sheet** filled by a Google Form. The website,
+the privacy rules and the tree are identical either way.
+
+```
+                    ┌─────────────────┐
+  Update info page ─▶│   the archive   │◀─ Google Form (optional)
+  (family code)     │ local file or   │
+                    │ Google Sheet    │
+                    └────────┬────────┘
+                             │ normalise → IDs → graph → privacy
+                             ▼
+                  tree · directory · profiles · history
+```
+
+## Quick start
+
+```bash
+npm install
+cp .env.example .env         # then set, at minimum:
+#   ADMIN_PASSWORD=...        (12+ characters)
+#   FAMILY_ACCESS_CODE=...    (what relatives type to edit)
+#   SESSION_SECRET=...        (node -e "console.log(require('crypto').randomBytes(48).toString('hex'))")
+npm start
+```
+
+Open <http://localhost:3000>. The archive is **empty on first run** — that is
+intentional. The home page walks you through adding the first family member.
+
+There is no demo data anywhere in this build: every record on the site is one
+that a member of the family entered.
+
+### First five minutes
+
+1. Open **Update info** → *Add someone new*.
+2. Enter the family access code.
+3. Add the oldest person you know (name and a birth year is enough).
+4. Add their spouse, then their children, choosing the father/mother from the
+   dropdowns. The tree builds itself from those links.
+5. Share the site URL and the access code with your relatives. They can correct
+   their own records from then on.
+
+## The Update info page
+
+`/update` is the heart of the site.
+
+| | |
+| --- | --- |
+| **Who can use it** | Anyone with the family access code (and administrators). Visitors see a prompt explaining how to get the code. |
+| **Update an existing record** | Search the directory, pick the person, edit any field, save. Only the fields you actually change are written. |
+| **Add someone new** | A form with the same fields plus father/mother/spouse pickers. New records default to *family only* so nothing becomes public by accident. |
+| **What it changes** | The stored record — immediately. No approval step by default, no import, no waiting for a sync. |
+| **What it cannot change** | Person IDs and verification status; those stay with administrators. |
+| **Guardrails** | Family code required, CSRF-checked, rate limited per IP, every field validated server-side (dates, emails, phone numbers, photo URLs, existing person IDs only), and a field with no matching column is reported loudly instead of silently dropped. |
+
+Family members can also reach it from any profile page via **Update details**.
+
+Prefer an approval step? Set `CONTRIBUTIONS_AUTO_VERIFY=false`: edits are then
+written with `Status: Pending` and stay out of public view until an
+administrator verifies them in `/admin`.
+
+Prefer no access code? `CONTRIBUTIONS_REQUIRE_FAMILY_CODE=false` opens editing to
+anyone who finds the site — only do that on a private network.
+
+Turn the whole thing off with `CONTRIBUTIONS_ENABLED=false`.
+
+## Where the data lives
+
+### GitHub is not the database
+
+The code lives in GitHub; the records do not. Two reasons, both important:
+
+* The archive holds living people's contact details. A repository is easy to
+  make public by accident, and Git keeps every version forever — including after
+  someone asks to be removed.
+* GitHub Pages only serves static files. This app needs a Node server to accept
+  the form and write records, so hosting on Pages cannot save anything you type.
+
+Instead the archive is stored on the server, and you can **optionally commit a
+copy to a private repository** — press *Back up to GitHub* in **Admin → Setup**,
+or set `GITHUB_AUTO_BACKUP=true` to commit automatically. Full instructions,
+including the token permissions: **[docs/BACKUP.md](docs/BACKUP.md)**.
+
+### Local file (default)
+
+`data/family.json` — a plain JSON file holding the same two tables a
+spreadsheet would (`People` and `Relationships`).
+
+* Created automatically, empty, on first request.
+* Written atomically (temp file + rename) and serialised, so a crash or two
+  simultaneous edits cannot corrupt it.
+* **Back it up.** It is your archive. `cp data/family.json backup-$(date +%F).json`
+  is a perfectly good strategy; put the file on a volume that survives redeploys.
+* If the file cannot be parsed, the server refuses to start writing to it rather
+  than overwriting your family's history.
+
+### Google Sheet (optional)
+
+Set `SHEETS_MODE=service-account` (or `apps-script`) and the same site reads and
+writes a real spreadsheet — see **[docs/GOOGLE-SETUP.md](docs/GOOGLE-SETUP.md)**.
+This is also the migration path if your family already has Form responses: point
+the site at the sheet, run *Assign missing IDs* in `/admin`, done.
+
+The website's update page writes to whichever store is configured. Nothing else
+changes.
+
+## Naming your archive
+
+Two environment variables set everything you see:
+
+```bash
+SITE_NAME=The Pasarma Upadhyay Family
+FAMILY_NAME=Pasarma, Gopalganj, Bihar
+```
+
+`SITE_NAME` is the title, the header brand and the browser tab; `FAMILY_NAME`
+sits under it in the header. Restart after changing them.
+
+There is **no Google Form to maintain**: the site *is* the form. Everything a
+relative would submit through a Form is entered on **Update info** instead, and
+lands in the archive immediately.
+
+## What you get
+
+| Area | Details |
+| --- | --- |
+| **Update info** | Family-code-gated editing and adding, with relationship pickers, privacy controls, consent and validation |
+| **Interactive tree** | Generation rows, couple units, elbow connectors, zoom/pan, search with jump-to, collapse descendants, hide generations |
+| **Profiles** | Photograph, dates, places, education, profession, biography, historical notes, plus clickable parents, grandparents, spouses, children, siblings, uncles/aunts, cousins, nephews and a line of descent |
+| **Directory** | Search across names, villages, professions and branches; filter by branch and generation; sort and paginate |
+| **History** | Long-form stories drawn from biographies and historical notes |
+| **Admin** | Verify/edit/merge, write-back, duplicate suggestions, validation issue list, storage status, live sync |
+| **Privacy** | `public` / `family` / `private` per record, a consent gate for living people, and unverified records held back |
+
+## Privacy model
+
+Two independent gates, enforced on the server
+([`src/server/data/privacy.js`](src/server/data/privacy.js)) before anything is
+serialised:
+
+1. **Record visibility** — `public` (everyone), `family` (needs the access code),
+   `private` (administrators only).
+2. **Consent** — a living person without recorded consent is never published to
+   anonymous visitors, whatever the visibility column says.
+
+Unverified records are not published publicly, and contact details go only to
+family and admin sessions. Visitors get year-only birth dates for living people.
+Details: **[docs/PRIVACY.md](docs/PRIVACY.md)**.
+
+## Authentication
+
+* Relatives reach **Update info** and are asked for the **parents first**, then the
+  details — that is what keeps every record attached to the right branch.
+* **Family members** unlock editing with `FAMILY_ACCESS_CODE`.
+* **Administrators** sign in with `ADMIN_PASSWORD` (or a scrypt
+  `ADMIN_PASSWORD_HASH` from `npm run hash-password -- "passphrase"`).
+* Sessions are HMAC-signed `HttpOnly` cookies with an expiry.
+* **Embedded contexts work.** Over HTTPS the cookie is issued `SameSite=None;
+  Secure` (`COOKIE_SAME_SITE=auto`), because a `Strict` cookie is silently
+  dropped when the site is shown inside another site — that made sign-in look
+  successful while every request stayed anonymous. Over plain HTTP it stays
+  `Lax`.
+* **Cookie-less fallback.** Browsers that block third-party cookies outright
+  still work: the sign-in response also returns a session token, the SPA keeps
+  it in memory (and `sessionStorage`) and sends it as `x-session-token`. If even
+  that is blocked, the sign-in dialogs offer **Open in a new tab**.
+* Every write requires an `X-CSRF-Token` header matching the signed session, so
+  a cross-site request cannot mutate the archive.
+* Sign-in attempts are limited to 8 per 15 minutes per IP; contributions to 30
+  per hour per IP.
+
+## API
+
+| Method | Path | Access | Purpose |
+| --- | --- | --- | --- |
+| `GET` | `/healthz` | public | Liveness and storage mode |
+| `GET` | `/api/overview` | public | Home statistics, generations, branches |
+| `GET` | `/api/tree` | public | Nodes + typed edges for the viewer's tier |
+| `GET` | `/api/members?q=&branch=&generation=&sort=&page=` | public | Directory |
+| `GET` | `/api/person/:personId` | public | Profile, relatives, ancestry |
+| `GET` | `/api/history` | public | Stories |
+| `GET` | `/api/revision` | public | "Has anything changed?" probe |
+| `GET` | `/api/auth/session` | public | Tier, CSRF token, capabilities |
+| `POST` | `/api/auth/family` · `/api/auth/admin` · `/api/auth/logout` | public / any | Sessions |
+| `GET` | `/api/contribute/capabilities` | public | Whether this viewer may edit |
+| `POST` | `/api/contribute` | family | Create or update a record |
+| `GET` | `/api/admin/overview` | admin | All records, issues, duplicates |
+| `GET` | `/api/admin/export` | admin | Download the archive as JSON |
+| `GET` · `POST` | `/api/admin/backup/status` · `/api/admin/backup/github` | admin | GitHub backup |
+| `POST` | `/api/admin/sync` | admin | Force a re-read |
+| `PATCH` | `/api/admin/person/:id` | admin | Update fields |
+| `POST` | `/api/admin/person/:id/verify` | admin | verified / pending / rejected |
+| `POST` | `/api/admin/merge` | admin | Merge a duplicate |
+| `POST` | `/api/admin/assign-ids` | admin | Write derived IDs back |
+
+Errors are always JSON: `{ "error": { "code": "...", "message": "...", "details": ... } }`.
+
+## Development
+
+```bash
+npm run dev     # restart on change
+npm test        # 115 tests: units, HTTP integration, storage, and jsdom rendering
+npm run check   # syntax check the server entry point
+```
+
+Tests never touch your data file: each suite uses a temporary store.
+`tests/client.test.js` boots the real ES modules inside jsdom against the real
+API and drives the update page end to end (unlock → pick a person → change a
+field → save → verify the stored value).
+
+```
+src/server/
+  config.js            env loading + validation (fails fast, explains why)
+  app.js  server.js    Express app factory and bootstrap
+  middleware.js        security headers, sessions, CSRF, error translation
+  auth/                scrypt passwords, signed cookies
+  data/
+    adapters/          local file · service-account · apps-script
+    schema.js          canonical columns used for the local store
+    normalize.js       header aliases, dates, booleans, URLs
+    graph.js           relationships, generations, named relatives
+    dedupe.js          duplicate merging and suggestions
+    validate.js        integrity checks surfaced to admins
+    privacy.js         visibility + consent gates, field projection
+    repository.js      snapshot cache, queries, contributions, admin writes
+  routes/              public · auth · contribute · admin
+web/
+  js/pages/            home · tree · members · person · history · update · admin
+  js/tree/             layout engine + interactive canvas
+tests/                 unit, integration, storage and client rendering tests
+docs/                  architecture, data model, Google setup, privacy, update guide
+```
+
+## Loading the printed Vansavali
+
+The family chart is stored as data in `src/server/data/vansavali.js` (the tree,
+and how each link was read from the picture, is documented at the top of that
+file). Two commands put it into an archive and keep it correct:
+
+```bash
+node scripts/add-columns.mjs        # add any column an older archive is missing
+node scripts/import-vansavali.mjs   # add anyone from the chart who is not there yet
+```
+
+Both are safe to re-run: `add-columns` only adds what is absent, and the import
+skips people who are already in the archive. Add `--dry-run` to either to see
+what it would do, and `--refresh-existing` to the import to re-apply the chart's
+parent links and flags to people already stored — only fields that differ are
+written, so later edits survive.
+
+## Deployment
+
+Any host that runs Node 20+ (a small VM, Fly.io, Railway, Render, a VPS behind
+nginx…).
+
+```bash
+NODE_ENV=production
+SHEETS_MODE=local                 # or service-account
+LOCAL_DATA_FILE=/var/lib/family-tree/family.json   # persistent volume
+GITHUB_BACKUP_REPO=owner/private-archive           # optional backup
+GITHUB_BACKUP_TOKEN=github_pat_...                 # Contents: read and write
+SESSION_SECRET=<48 random bytes>
+ADMIN_PASSWORD_HASH=scrypt$...
+FAMILY_ACCESS_CODE=...
+SECURE_COOKIES=true               # serve over HTTPS
+```
+
+`npm start` refuses to boot in production without `SESSION_SECRET`, an admin
+password, and `SECURE_COOKIES=true`.
+
+If you use local storage, mount `LOCAL_DATA_FILE` on a persistent volume and
+back it up — a container redeploy otherwise starts from an empty archive. The
+GitHub backup is the safety net for exactly that case.
+
+The running build id is shown in the footer and in `<meta name="app-build">`. The
+whole script graph is served under `/jsb/<build>/`, so a browser can never mix a
+file from one build with a file from another — the failure that once left an
+empty page. Tabs left open across a deploy get a "newer version is available"
+banner instead of quietly running old code.
+
+## Limits worth knowing
+
+* **The archive is only as private as the access code.** Anyone with the family
+  code can edit any record they can see. That is the intended trade-off
+  (relatives correcting each other's details); administrators can review and
+  revert anything, and `CONTRIBUTIONS_AUTO_VERIFY=false` restores review.
+* **One snapshot per process.** The cache is in-memory with a TTL; several
+  instances each keep their own copy. Fine at family scale.
+* **Name matching is deliberately conservative.** Two people with the same name
+  are never merged automatically; the admin dashboard suggests them instead.
+* **Photos are URLs.** The update page accepts an `https://` link. Uploading
+  files is not built in; host the image somewhere public (or a shared Drive
+  folder) and paste the link.
+* **No history UI for edits.** The record's previous values are gone once saved
+  (in Google Sheets mode the sheet's version history has them). Take periodic
+  backups.
+
+## Licence
+
+MIT — see [LICENSE](LICENSE).
