@@ -1,0 +1,618 @@
+/**
+ * Update family information.
+ *
+ * The page family members use to correct their own record or add a relative.
+ * Saving writes straight to the archive, and the site shows the change on the
+ * next request — no import, no waiting for a spreadsheet sync.
+ */
+import { h, avatar, icon, pageTitle, toast, emptyState } from '../ui.js';
+import { sectionHead, callout } from '../components/cards.js';
+import {
+  field,
+  textInput,
+  textArea,
+  selectInput,
+  checkbox,
+  radioGroup,
+  formSection,
+} from '../components/form.js';
+import { api, ApiError } from '../api.js';
+import { state } from '../state.js';
+import { navigate } from '../router.js';
+
+const TEXT_FIELDS = [
+  'fullName', 'nickname', 'gender', 'dateOfBirth', 'dateOfDeath',
+  'birthplace', 'ancestralVillage', 'familyBranchId', 'education', 'profession',
+  'familyBackground', 'biography', 'historicalNotes', 'photoUrl', 'email', 'phone',
+];
+
+const PRIVACY_OPTIONS = [
+  { value: 'public', label: 'Public', hint: 'Anyone visiting the site can see this record.' },
+  { value: 'family', label: 'Family only', hint: 'Only people with the family access code can see it.' },
+  { value: 'private', label: 'Private', hint: 'Only administrators can see it.' },
+];
+
+/** Page every visible record into one list for the pickers. */
+async function loadDirectory() {
+  const people = [];
+  let page = 1;
+  let pages = 1;
+  do {
+    const data = await api.members({ page, pageSize: 200, sort: 'name' });
+    people.push(...data.people);
+    pages = data.pages || 1;
+    page += 1;
+  } while (page <= pages && page <= 25);
+  return people;
+}
+
+function lifespan(person) {
+  const born = person.dateOfBirthLabel || person.yearBorn || '';
+  const died = person.dateOfDeathLabel || '';
+  if (!born && !died) return '';
+  return died ? `${born} – ${died}` : `b. ${born}`;
+}
+
+function personOption(person) {
+  const years = lifespan(person);
+  return { value: person.personId, label: years ? `${person.fullName} (${years})` : person.fullName };
+}
+
+function tabButton(label, active, onClick) {
+  return h(
+    'button',
+    {
+      type: 'button',
+      class: `tab${active ? ' tab--active' : ''}`,
+      'aria-selected': active ? 'true' : 'false',
+      onclick: onClick,
+    },
+    label,
+  );
+}
+
+export async function renderUpdate({ main, search }) {
+  pageTitle('Update family information');
+
+  let caps = null;
+  try {
+    caps = await api.contributeCapabilities();
+  } catch {
+    caps = null;
+  }
+
+  if (!caps || !caps.enabled) {
+    main.replaceChildren(
+      h(
+        'div',
+        { class: 'container', style: { paddingTop: '40px', maxWidth: '760px' } },
+        sectionHead({ eyebrow: 'Contribute', title: 'Update family information', level: 1 }),
+        callout({
+          type: 'warn',
+          title: 'Editing from the website is switched off',
+          children: h(
+            'p',
+            { class: 'small muted', style: { margin: '4px 0 0' } },
+            'An administrator has turned off self-service editing. Send your corrections to the family administrator, or sign in to the admin dashboard.',
+          ),
+        }),
+        h('div', { class: 'toolbar', style: { marginTop: '20px' } }, h('a', { class: 'btn btn--ghost', href: '/members' }, 'Browse the directory')),
+      ),
+    );
+    return;
+  }
+
+  if (!caps.canEdit) {
+    main.replaceChildren(
+      h(
+        'div',
+        { class: 'container', style: { paddingTop: '40px', maxWidth: '760px' } },
+        sectionHead({
+          eyebrow: 'Contribute',
+          title: 'Update family information',
+          level: 1,
+          description: 'Each family has one shared access code. It keeps the archive editable by relatives while keeping strangers out.',
+        }),
+        h(
+          'div',
+          { class: 'card card--raised stack', style: { gap: '14px' } },
+          h('h3', { style: { margin: 0 } }, 'Enter the family access code to continue'),
+          h(
+            'p',
+            { class: 'muted small', style: { margin: 0 } },
+            'Ask whoever set up this archive, or any relative who has it. You can browse the public tree without a code, but editing needs one.',
+          ),
+          h(
+            'div',
+            { class: 'toolbar' },
+            h(
+              'button',
+              {
+                class: 'btn btn--gold',
+                type: 'button',
+                onclick: () => document.dispatchEvent(new CustomEvent('family:unlock')),
+              },
+              icon('lock', { size: 15 }),
+              'Enter access code',
+            ),
+            h('a', { class: 'btn btn--ghost', href: '/admin' }, 'Administrator sign-in'),
+          ),
+        ),
+      ),
+    );
+    return;
+  }
+
+  let directory = [];
+  let directoryError = null;
+  try {
+    directory = await loadDirectory();
+  } catch (error) {
+    directoryError = error;
+  }
+
+  const panel = h('div', { class: 'stack' });
+  const tabs = h('div', { class: 'tabs', role: 'tablist' });
+  let mode = search?.get('mode') === 'new' ? 'create' : 'update';
+
+  function setMode(next) {
+    mode = next;
+    paint();
+  }
+
+  function paint() {
+    tabs.replaceChildren(
+      tabButton('Update an existing record', mode === 'update', () => setMode('update')),
+      tabButton('Add someone new', mode === 'create', () => setMode('create')),
+    );
+    if (mode === 'update') paintChooser();
+    else paintForm(null);
+  }
+
+  function paintChooser() {
+    const results = h('div', { class: 'stack', style: { gap: '8px' } });
+
+    const list = h(
+      'div',
+      { class: 'person-list' },
+      directory.slice(0, 60).map((person) =>
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'person-pick',
+            onclick: () => openPerson(person.personId),
+          },
+          avatar(person, { size: 'sm' }),
+          h(
+            'span',
+            { class: 'person-pick__text' },
+            h('span', { class: 'person-pick__name' }, person.fullName),
+            h('span', { class: 'person-pick__meta' }, [lifespan(person), person.branch].filter(Boolean).join(' · ')),
+          ),
+          icon('chevron', { size: 14 }),
+        ),
+      ),
+    );
+
+    function applyFilter(query) {
+      const needle = String(query || '').trim().toLowerCase();
+      const matches = needle
+        ? directory.filter((person) =>
+            [person.fullName, person.nickname, person.ancestralVillage, person.birthplace, person.profession, person.branch]
+              .filter(Boolean)
+              .join(' ')
+              .toLowerCase()
+              .includes(needle),
+          )
+        : directory;
+      results.dataset.count = String(matches.length);
+      list.replaceChildren(
+        ...(matches.length
+          ? matches.slice(0, 40).map((person) =>
+              h(
+                'button',
+                { type: 'button', class: 'person-pick', onclick: () => openPerson(person.personId) },
+                avatar(person, { size: 'sm' }),
+                h(
+                  'span',
+                  { class: 'person-pick__text' },
+                  h('span', { class: 'person-pick__name' }, person.fullName),
+                  h('span', { class: 'person-pick__meta' }, [lifespan(person), person.branch].filter(Boolean).join(' · ')),
+                ),
+                icon('chevron', { size: 14 }),
+              ),
+            )
+          : [h('p', { class: 'muted small', style: { margin: 0 } }, 'Nobody matches that search.')]),
+      );
+    }
+
+    const searchInput = h('input', {
+      class: 'input',
+      type: 'search',
+      placeholder: 'Search by name, village or profession',
+      'aria-label': 'Search for the person whose details you want to update',
+      oninput: (event) => applyFilter(event.target.value),
+    });
+
+    results.replaceChildren(list);
+
+    panel.replaceChildren(
+      h(
+        'div',
+        { class: 'card stack', style: { gap: '18px' } },
+        h(
+          'div',
+          {},
+          h('h3', { style: { margin: '0 0 4px' } }, 'Find the record'),
+          h(
+            'p',
+            { class: 'muted small', style: { margin: 0 } },
+            directory.length
+              ? 'Pick the person, then correct anything that is wrong or missing.'
+              : 'The archive is empty — use “Add someone new” to create the first record.',
+          ),
+        ),
+        directory.length ? h('div', { class: 'search-field' }, icon('search', { size: 16 }), searchInput) : null,
+        directoryError
+          ? callout({
+              type: 'warn',
+              title: 'The directory could not be loaded',
+              children: h('p', { class: 'small muted', style: { margin: '4px 0 0' } }, directoryError.message || String(directoryError)),
+            })
+          : results,
+      ),
+      h(
+        'p',
+        { class: 'small muted', style: { margin: 0 } },
+        'Cannot find them? ',
+        h('button', { type: 'button', class: 'btn btn--ghost btn--small', onclick: () => setMode('create') }, 'Add a new family member'),
+      ),
+    );
+  }
+
+  async function openPerson(personId) {
+    panel.replaceChildren(h('p', { class: 'muted small' }, 'Loading the record…'));
+    try {
+      const detail = await api.person(personId);
+      paintForm(detail);
+    } catch (error) {
+      panel.replaceChildren(
+        callout({
+          type: 'warn',
+          title: 'That record could not be opened',
+          children: h('p', { class: 'small muted', style: { margin: '4px 0 0' } }, error.message || String(error)),
+        }),
+      );
+    }
+  }
+
+  /**
+   * Build the edit form. `detail` is the API person payload, or null to create.
+   */
+  function paintForm(detail) {
+    const person = detail?.person || null;
+    const isNew = !person;
+    const spouses = new Set(person?.spouseIds || []);
+    const errors = h('div', { class: 'field-error', role: 'alert' });
+    const submit = h('button', { class: 'btn btn--gold', type: 'submit' }, icon('check', { size: 15 }), isNew ? 'Add this person' : 'Save changes');
+
+    const pickOptions = [
+      { value: '', label: 'Not recorded' },
+      ...directory
+        .filter((candidate) => candidate.personId !== person?.personId)
+        .map(personOption),
+    ];
+
+    const chipsWrap = h('div', { class: 'chip-list' });
+
+    function paintChips() {
+      if (!spouses.size) {
+        chipsWrap.replaceChildren(h('span', { class: 'field-hint' }, 'No spouse recorded.'));
+        return;
+      }
+      chipsWrap.replaceChildren(
+        ...[...spouses].map((id) => {
+          const spouse = directory.find((candidate) => candidate.personId === id);
+          return h(
+            'span',
+            { class: 'chip' },
+            h('span', {}, spouse ? spouse.fullName : id),
+            h(
+              'button',
+              {
+                type: 'button',
+                class: 'chip__remove',
+                'aria-label': `Remove ${spouse ? spouse.fullName : id}`,
+                onclick: () => {
+                  spouses.delete(id);
+                  paintChips();
+                },
+              },
+              '×',
+            ),
+          );
+        }),
+      );
+    }
+    paintChips();
+
+    const spouseSelect = selectInput({
+      name: '__spouse',
+      placeholder: 'Choose a person to add as spouse',
+      options: directory.filter((candidate) => candidate.personId !== person?.personId).map(personOption),
+    });
+    const spouseAdd = h(
+      'button',
+      {
+        class: 'btn btn--ghost btn--small',
+        type: 'button',
+        onclick: () => {
+          const value = spouseSelect.value;
+          if (!value) return;
+          spouses.add(value);
+          spouseSelect.value = '';
+          paintChips();
+        },
+      },
+      icon('plus', { size: 14 }),
+      'Add',
+    );
+
+    const form = h(
+      'form',
+      {
+        class: 'stack',
+        novalidate: true,
+        onsubmit: async (event) => {
+          event.preventDefault();
+          errors.textContent = '';
+          submit.disabled = true;
+          try {
+            const data = new FormData(form);
+            const values = {};
+            for (const name of TEXT_FIELDS) {
+              const raw = data.get(name);
+              if (raw === null) continue;
+              values[name] = String(raw).trim();
+            }
+            values.consentGiven = data.get('consentGiven') ? 'Yes' : 'No';
+            if (data.get('visibility')) values.visibility = String(data.get('visibility'));
+            if (data.get('fatherId') !== null) values.fatherId = String(data.get('fatherId') || '');
+            if (data.get('motherId') !== null) values.motherId = String(data.get('motherId') || '');
+            values.spouseIds = [...spouses];
+
+            if (isNew && !values.fullName) {
+              errors.textContent = 'A full name is required.';
+              submit.disabled = false;
+              form.elements.fullName?.focus();
+              return;
+            }
+
+            const payload = { fields: values };
+            if (!isNew) {
+              payload.kind = 'update';
+              payload.personId = person.personId;
+              // Send only what actually changed, so two relatives editing
+              // different fields do not overwrite each other.
+              const original = {
+                ...person,
+                consentGiven: person.consentGiven ? 'Yes' : 'No',
+                spouseIds: [...(person.spouseIds || [])],
+              };
+              const changed = {};
+              for (const [key, value] of Object.entries(values)) {
+                if (key === 'spouseIds') continue;
+                if (String(value ?? '') !== String(original[key] ?? '')) changed[key] = value;
+              }
+              const before = [...(person.spouseIds || [])].sort().join(',');
+              const after = [...spouses].sort().join(',');
+              if (before !== after) changed.spouseIds = [...spouses];
+              if (!Object.keys(changed).length) {
+                toast('Nothing has changed yet.', { type: 'info' });
+                submit.disabled = false;
+                return;
+              }
+              payload.fields = changed;
+            } else {
+              payload.kind = 'create';
+            }
+
+            const result = await api.contribute(payload);
+            toast(
+              isNew ? 'Added. Opening the new record…' : 'Saved — the record is updated.',
+              { type: 'success' },
+            );
+            if (result.skipped?.length) {
+              // Loud on purpose: these values were not stored anywhere.
+              toast(
+                `Saved, but this archive has no column for: ${result.skipped.join(', ')}. An administrator needs to add it.`,
+                { type: 'error', timeout: 9000 },
+              );
+            }
+            navigate(`/person/${encodeURIComponent(result.personId)}`);
+          } catch (error) {
+            const message =
+              error instanceof ApiError
+                ? error.message
+                : 'The change could not be saved. Check your connection and try again.';
+            errors.textContent = message;
+            toast(message, { type: 'error' });
+            submit.disabled = false;
+          }
+        },
+      },
+      h(
+        'div',
+        { class: 'card card--raised' },
+        formSection({
+          title: isNew ? 'Who is this person?' : 'Identity',
+          description: isNew
+            ? 'Start with the name. Everything else can be filled in later.'
+            : 'Correcting a misspelled name here also fixes it everywhere the record appears.',
+          children: [
+            field({ label: 'Full name', required: true, control: textInput({ name: 'fullName', value: person?.fullName || '', required: true, maxLength: 120, autocomplete: 'off' }) }),
+            field({ label: 'Also known as', control: textInput({ name: 'nickname', value: person?.nickname || '', maxLength: 80 }), hint: 'Nickname, pet name or the name people actually used.' }),
+            field({
+              label: 'Gender',
+              control: selectInput({
+                name: 'gender',
+                value: person?.gender || 'unknown',
+                options: [
+                  { value: 'male', label: 'Male' },
+                  { value: 'female', label: 'Female' },
+                  { value: 'other', label: 'Other' },
+                  { value: 'unknown', label: 'Prefer not to say' },
+                ],
+              }),
+            }),
+          ],
+        }),
+      ),
+      h(
+        'div',
+        { class: 'card' },
+        formSection({
+          title: 'Life',
+          description: 'A year on its own is fine. Use “circa” or a question mark when a date is approximate.',
+          children: [
+            field({ label: 'Date of birth', control: textInput({ name: 'dateOfBirth', value: person?.dateOfBirth || '', placeholder: '1948 or 1948-05-12', maxLength: 40 }) }),
+            field({
+              label: 'Date of death',
+              control: textInput({ name: 'dateOfDeath', value: person?.dateOfDeath || '', placeholder: 'Leave blank if living', maxLength: 40 }),
+              hint: 'Filling this in marks the person as deceased.',
+            }),
+            field({ label: 'Birthplace', control: textInput({ name: 'birthplace', value: person?.birthplace || '', maxLength: 120 }) }),
+            field({ label: 'Ancestral village', control: textInput({ name: 'ancestralVillage', value: person?.ancestralVillage || '', maxLength: 120 }) }),
+            field({ label: 'Family branch', control: textInput({ name: 'familyBranchId', value: person?.familyBranchId || '', maxLength: 80 }), hint: 'Groups relatives in the directory, e.g. Rampur or Hyderabad.' }),
+            field({ label: 'Education', control: textInput({ name: 'education', value: person?.education || '', maxLength: 200 }) }),
+            field({ label: 'Profession', control: textInput({ name: 'profession', value: person?.profession || '', maxLength: 120 }) }),
+          ],
+        }),
+      ),
+      h(
+        'div',
+        { class: 'card' },
+        formSection({
+          title: 'Story',
+          description: 'What should later generations know?',
+          children: [
+            field({ label: 'Family background', wide: true, control: textArea({ name: 'familyBackground', value: person?.familyBackground || '', rows: 3, maxLength: 2000 }) }),
+            field({ label: 'Biography', wide: true, control: textArea({ name: 'biography', value: person?.biography || '', rows: 5, maxLength: 4000 }) }),
+            field({ label: 'Historical notes', wide: true, control: textArea({ name: 'historicalNotes', value: person?.historicalNotes || '', rows: 4, maxLength: 4000 }), hint: 'Events, migrations, anecdotes — anything worth keeping.' }),
+            field({ label: 'Photograph link', wide: true, control: textInput({ name: 'photoUrl', value: person?.photoUrl || '', placeholder: 'https://…', maxLength: 500 }), hint: 'A public https:// link to a photo. Leave blank for an initials monogram.' }),
+          ],
+        }),
+      ),
+      h(
+        'div',
+        { class: 'card' },
+        formSection({
+          title: 'Relationships',
+          description: 'Pick people already in the archive. To add someone who is missing, save this record first and then add them.',
+          children: [
+            field({ label: 'Father', control: selectInput({ name: 'fatherId', value: person?.fatherId || '', options: pickOptions }) }),
+            field({ label: 'Mother', control: selectInput({ name: 'motherId', value: person?.motherId || '', options: pickOptions }) }),
+            field({
+              label: 'Spouses',
+              wide: true,
+              control: h('div', { class: 'stack', style: { gap: '10px' } }, chipsWrap, h('div', { class: 'toolbar' }, spouseSelect, spouseAdd)),
+            }),
+          ],
+        }),
+      ),
+      h(
+        'div',
+        { class: 'card' },
+        formSection({
+          title: 'Privacy and contact',
+          description: 'Contact details are only ever shown to signed-in family members.',
+          children: [
+            field({
+              label: 'Who can see this record',
+              wide: true,
+              control: radioGroup({ name: 'visibility', value: person?.visibility || 'family', options: PRIVACY_OPTIONS }),
+            }),
+            field({
+              label: 'Consent',
+              wide: true,
+              control: checkbox({
+                name: 'consentGiven',
+                checked: Boolean(person?.consentGiven),
+                label: 'This living person has agreed to appear publicly',
+                hint: 'Needed before a living person can be shown to visitors. Deceased ancestors do not need consent.',
+              }),
+            }),
+            field({ label: 'Email', control: textInput({ name: 'email', type: 'email', value: person?.email || '', maxLength: 160 }) }),
+            field({ label: 'Mobile number', control: textInput({ name: 'phone', type: 'tel', value: person?.phone || '', maxLength: 40 }) }),
+          ],
+        }),
+      ),
+      errors,
+      h(
+        'div',
+        { class: 'toolbar' },
+        submit,
+        h(
+          'button',
+          {
+            class: 'btn btn--ghost',
+            type: 'button',
+            onclick: () => (isNew ? paintChooser() : openPerson(person.personId)),
+          },
+          'Cancel',
+        ),
+        !isNew
+          ? h('a', { class: 'btn btn--ghost', href: `/person/${encodeURIComponent(person.personId)}` }, 'Open the profile')
+          : null,
+      ),
+      h(
+        'p',
+        { class: 'small muted', style: { margin: 0 } },
+        state.tier === 'admin'
+          ? 'You are signed in as an administrator, so this change is applied immediately.'
+          : 'Your change is applied immediately. An administrator can still correct it later, and the archive keeps the previous details in the sheet history.',
+      ),
+    );
+
+    panel.replaceChildren(
+      h(
+        'div',
+        { class: 'stack', style: { gap: '16px' } },
+        isNew
+          ? h(
+              'div',
+              { class: 'stack', style: { gap: '4px' } },
+              h('h3', { style: { margin: 0 } }, 'Add a family member'),
+              h('p', { class: 'muted small', style: { margin: 0 } }, 'A partial record is better than none — you can add the rest later.'),
+            )
+          : h(
+              'div',
+              { class: 'stack', style: { gap: '4px' } },
+              h('h3', { style: { margin: 0 } }, `Updating ${person.fullName}`),
+              h('p', { class: 'muted small', style: { margin: 0 } }, 'Change only what is wrong. Everything you leave alone stays as it is.'),
+            ),
+        form,
+      ),
+    );
+  }
+
+  paint();
+  // Deep link from a profile page: /update?person=FAM-…
+  const preselect = search?.get('person');
+  if (preselect) openPerson(preselect);
+
+  main.replaceChildren(
+    h(
+      'div',
+      { class: 'container', style: { paddingTop: '34px', paddingBottom: '60px', maxWidth: '980px' } },
+      sectionHead({
+        eyebrow: 'Contribute',
+        title: 'Update family information',
+        level: 1,
+        description: 'Correct a record or add someone who is missing. Changes appear on the site straight away.',
+      }),
+      h('div', { class: 'stack', style: { gap: '18px' } }, tabs, panel),
+    ),
+  );
+}

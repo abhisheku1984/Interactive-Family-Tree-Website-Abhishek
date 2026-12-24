@@ -63,7 +63,7 @@ export async function renderHistory({ main }) {
         : emptyState({
             title: 'No stories recorded yet',
             message: 'When family members add a biography or historical note to their submission, their story appears here.',
-            action: h('a', { class: 'btn btn--ghost', href: '/add' }, 'Add a family member'),
+            action: h('a', { class: 'btn btn--ghost', href: '/update' }, 'Add a family member'),
           }),
       h(
         'div',

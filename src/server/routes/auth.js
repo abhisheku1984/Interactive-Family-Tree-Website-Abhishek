@@ -45,6 +45,10 @@ export function createAuthRouter() {
       capabilities: {
         familyAccessConfigured: Boolean(config.auth.familyAccessCode),
         adminConfigured: Boolean(config.auth.adminPassword || config.auth.adminPasswordHash),
+        contributions: {
+          enabled: config.contributions.enabled,
+          requiresFamilyCode: config.contributions.requireFamilyCode,
+        },
       },
     });
   });

@@ -286,3 +286,190 @@ test('a malformed person id is rejected before hitting the data layer', async ()
   assert.equal(response.status, 400);
   assert.equal(response.json.error.code, 'bad_request');
 });
+
+// ---- contributions (the website's own update page) ------------------------
+
+async function loginFamily() {
+  const response = await call('/api/auth/family', { method: 'POST', body: { code: 'test-family-code' }, useCookie: false });
+  assert.equal(response.status, 200);
+  cookie = response.headers.get('set-cookie').split(';')[0];
+  csrf = response.json.csrfToken;
+}
+
+test('a visitor cannot contribute without the family code', async () => {
+  const saved = cookie;
+  cookie = '';
+  const response = await call('/api/contribute', {
+    method: 'POST',
+    body: { kind: 'update', personId: 'FAM-000001', fields: { profession: 'Hacker' } },
+    useCookie: false,
+    headers: { 'x-csrf-token': 'irrelevant' },
+  });
+  cookie = saved;
+
+  assert.equal(response.status, 401);
+  assert.equal(response.json.error.code, 'auth_required');
+});
+
+test('contribute capabilities tell the page whether editing is possible', async () => {
+  const anonymous = await call('/api/contribute/capabilities', { useCookie: false });
+  assert.equal(anonymous.status, 200);
+  assert.equal(anonymous.json.canEdit, false);
+
+  await loginFamily();
+  const family = await call('/api/contribute/capabilities');
+  assert.equal(family.json.canEdit, true);
+  assert.equal(family.json.requiresFamilyCode, true);
+});
+
+test('a family member can correct a record and it is visible immediately', async () => {
+  const response = await call('/api/contribute', {
+    method: 'POST',
+    headers: { 'x-csrf-token': csrf },
+    body: { kind: 'update', personId: 'FAM-000001', fields: { profession: 'Carpenter of Rampur', birthplace: 'Rampur' } },
+  });
+
+  assert.equal(response.status, 200);
+  assert.equal(response.json.kind, 'update');
+  assert.deepEqual(response.json.fields, ['profession']);
+  // This test sheet has no Birthplace column: that must be reported, not dropped.
+  assert.deepEqual(response.json.skipped, ['birthplace']);
+
+  // No sync step: the very next read reflects the change.
+  const after = await call('/api/person/FAM-000001');
+  assert.equal(after.json.person.profession, 'Carpenter of Rampur');
+
+  // And it really is on the sheet row, not just in the cache.
+  const store = readStore();
+  const row = store.people.rows.find((entry) => entry.cells[4] === 'FAM-000001');
+  assert.equal(row.cells[store.people.headers.indexOf('Profession')], 'Carpenter of Rampur');
+});
+
+test('the write lands on the contributor\'s row and leaves other rows alone', async () => {
+  const store = readStore();
+  const rowOf = (id) => store.people.rows.find((row) => row.cells[4] === id).rowNumber;
+  const before = cellOf(store, rowOf('FAM-000002'), 'Profession');
+
+  await call('/api/contribute', {
+    method: 'POST',
+    headers: { 'x-csrf-token': csrf },
+    body: { kind: 'update', personId: 'FAM-000001', fields: { profession: 'Carpenter' } },
+  });
+
+  const after = readStore();
+  assert.equal(cellOf(after, rowOf('FAM-000001'), 'Profession'), 'Carpenter');
+  assert.equal(cellOf(after, rowOf('FAM-000002'), 'Profession'), before, 'an unrelated row must not change');
+});
+
+test('attempting to change who someone is gets a clear refusal', async () => {
+  const response = await call('/api/contribute', {
+    method: 'POST',
+    headers: { 'x-csrf-token': csrf },
+    body: { kind: 'update', personId: 'FAM-000001', fields: { personId: 'FAM-999999', status: 'Rejected' } },
+  });
+
+  assert.equal(response.status, 400);
+  assert.equal(response.json.error.code, 'invalid_contribution');
+  assert.match(response.json.error.message, /cannot be edited from the website/);
+
+  const stillThere = await call('/api/person/FAM-000001');
+  assert.equal(stillThere.status, 200);
+});
+
+test('bad values are refused with the field named', async () => {
+  const cases = [
+    [{ dateOfBirth: 'not a date' }, 'dateOfBirth'],
+    [{ email: 'not-an-email' }, 'email'],
+    [{ photoUrl: 'http://insecure.example/photo.jpg' }, 'photoUrl'],
+    [{ fatherId: 'FAM-DOES-NOT-EXIST' }, 'fatherId'],
+    [{ visibility: 'sekrit' }, 'visibility'],
+  ];
+
+  for (const [fields, field] of cases) {
+    const response = await call('/api/contribute', {
+      method: 'POST',
+      headers: { 'x-csrf-token': csrf },
+      body: { kind: 'update', personId: 'FAM-000002', fields },
+    });
+    assert.equal(response.status, 400, `${field} should be rejected`);
+    assert.equal(response.json.error.code, 'invalid_contribution');
+    assert.equal(response.json.error.details?.field, field);
+  }
+});
+
+test('a family member can add a person, who appears for family but not for visitors', async () => {
+  const response = await call('/api/contribute', {
+    method: 'POST',
+    headers: { 'x-csrf-token': csrf },
+    body: {
+      kind: 'create',
+      fields: {
+        fullName: 'Meera Rao',
+        gender: 'female',
+        dateOfBirth: '1994',
+        profession: 'Architect',
+        fatherId: 'FAM-000001',
+        privacyNote: undefined,
+        visibility: 'family',
+        consentGiven: 'No',
+      },
+    },
+  });
+
+  assert.equal(response.status, 201);
+  assert.equal(response.json.kind, 'create');
+  assert.match(response.json.personId, /^FAM-/);
+
+  const id = response.json.personId;
+  const asFamily = await call(`/api/person/${id}`);
+  assert.equal(asFamily.status, 200);
+  assert.equal(asFamily.json.person.fullName, 'Meera Rao');
+  assert.equal(asFamily.json.family.father?.personId, 'FAM-000001', 'the parent link is recorded');
+
+  const saved = cookie;
+  cookie = '';
+  const asVisitor = await call(`/api/person/${id}`, { useCookie: false });
+  const visitorTree = await call('/api/tree', { useCookie: false });
+  cookie = saved;
+
+  assert.equal(asVisitor.status, 403, 'a family-only record stays hidden from visitors');
+  assert.ok(!visitorTree.json.nodes.some((node) => node.personId === id));
+});
+
+test('editing a field with no column fails instead of pretending to save', async () => {
+  const response = await call('/api/contribute', {
+    method: 'POST',
+    headers: { 'x-csrf-token': csrf },
+    body: { kind: 'update', personId: 'FAM-000002', fields: { birthplace: 'Rampur' } },
+  });
+
+  assert.equal(response.status, 400);
+  assert.equal(response.json.error.code, 'no_matching_columns');
+  assert.match(response.json.error.message, /no column for birthplace/i);
+});
+
+test('creating without a name is refused', async () => {
+  const response = await call('/api/contribute', {
+    method: 'POST',
+    headers: { 'x-csrf-token': csrf },
+    body: { kind: 'create', fields: { profession: 'Nobody' } },
+  });
+
+  assert.equal(response.status, 400);
+  assert.match(response.json.error.message, /name is required/i);
+});
+
+test('a contribution without a CSRF token is refused', async () => {
+  const response = await call('/api/contribute', {
+    method: 'POST',
+    body: { kind: 'update', personId: 'FAM-000001', fields: { profession: 'Nope' } },
+  });
+  assert.equal(response.status, 403);
+  assert.equal(response.json.error.code, 'csrf_failed');
+});
+
+test('the merged duplicate stays retired even after a contribution', async () => {
+  const tree = await call('/api/tree');
+  const duplicates = tree.json.nodes.filter((node) => node.personId === 'FAM-000009');
+  assert.equal(duplicates.length, 0);
+});

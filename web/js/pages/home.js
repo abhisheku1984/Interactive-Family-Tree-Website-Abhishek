@@ -21,6 +21,13 @@ export async function renderHome({ main }) {
   const formUrl = data.meta?.site?.googleFormUrl || '';
   const stats = data.stats;
 
+  // An empty archive is not an error: it is the first-run experience. Point
+  // people at the update page instead of showing a wall of zeroes.
+  if (!stats.people) {
+    main.replaceChildren(emptyArchiveView({ siteName, formUrl }));
+    return;
+  }
+
   const maxCount = Math.max(1, ...data.generations.map((row) => row.count));
 
   const hero = h(
@@ -175,7 +182,7 @@ export async function renderHome({ main }) {
           sectionHead({
             eyebrow: 'Latest additions',
             title: 'Recently submitted',
-            action: formUrl ? h('a', { class: 'btn btn--ghost btn--small', href: formUrl, target: '_blank', rel: 'noopener' }, 'Add a family member') : h('a', { class: 'btn btn--ghost btn--small', href: '/add' }, 'Add a family member'),
+            action: formUrl ? h('a', { class: 'btn btn--ghost btn--small', href: formUrl, target: '_blank', rel: 'noopener' }, 'Add a family member') : h('a', { class: 'btn btn--ghost btn--small', href: '/update' }, 'Add a family member'),
           }),
           h(
             'div',
@@ -193,4 +200,73 @@ export async function renderHome({ main }) {
     : null;
 
   main.replaceChildren(hero, howItWorks, branchSection, recentSection, privacySection);
+}
+
+/**
+ * First-run screen: there are no records yet. Explains the three steps and
+ * sends people to the update page rather than a blank tree.
+ */
+export function emptyArchiveView({ siteName, formUrl }) {
+  const steps = [
+    {
+      title: 'Add yourself',
+      body: 'Your name, a birth year, and who your parents were. A partial record is fine — everything can be added later.',
+    },
+    {
+      title: 'Add your family around you',
+      body: 'Once a few people exist, link them: father, mother, spouse. The tree, generations and cousins are all derived from those links.',
+    },
+    {
+      title: 'Share the access code',
+      body: 'Relatives with the family code can correct their own details, so the archive stays accurate without one person maintaining it.',
+    },
+  ];
+
+  return h(
+    'div',
+    { class: 'container', style: { paddingTop: '48px', paddingBottom: '64px', maxWidth: '960px' } },
+    h(
+      'div',
+      { class: 'stack', style: { gap: '10px', textAlign: 'center', alignItems: 'center' } },
+      h('div', { class: 'eyebrow' }, 'A private family archive'),
+      h('h1', { style: { margin: 0, fontSize: 'clamp(2rem, 4vw, 3rem)', lineHeight: 1.1 } }, 'The story of ', h('em', {}, siteName)),
+      h(
+        'p',
+        { class: 'muted', style: { maxWidth: '62ch', margin: 0, fontSize: '1.02rem' } },
+        'The archive is empty. Add the first family member and the tree, directory and history pages fill in as you go.',
+      ),
+      h(
+        'div',
+        { class: 'empty-cta' },
+        h('a', { class: 'btn btn--gold', href: '/update' }, icon('edit', { size: 16 }), 'Add the first family member'),
+        formUrl ? h('a', { class: 'btn btn--ghost', href: formUrl, target: '_blank', rel: 'noopener' }, 'Use the family form') : null,
+      ),
+    ),
+    h(
+      'div',
+      { class: 'card card--raised', style: { marginTop: '32px', display: 'grid', gap: '22px' } },
+      h('div', { class: 'eyebrow' }, 'How it works'),
+      h(
+        'div',
+        { class: 'steps' },
+        steps.map((step, index) =>
+          h(
+            'div',
+            { class: 'step' },
+            h('div', { class: 'step__num' }, String(index + 1)),
+            h('div', {}, h('h4', {}, step.title), h('p', {}, step.body)),
+          ),
+        ),
+      ),
+      callout({
+        type: 'info',
+        title: 'Privacy is set per person',
+        children: h(
+          'p',
+          { class: 'small muted', style: { margin: '4px 0 0' } },
+          'Each record can be public, family-only or private, and a living person is only shown publicly once consent is recorded. Contact details are never shown to visitors.',
+        ),
+      }),
+    ),
+  );
 }

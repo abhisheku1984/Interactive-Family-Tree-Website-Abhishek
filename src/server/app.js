@@ -11,6 +11,7 @@ import {
 import { createAuthRouter } from './routes/auth.js';
 import { createPublicRouter } from './routes/public.js';
 import { createAdminRouter } from './routes/admin.js';
+import { createContributeRouter } from './routes/contribute.js';
 
 /**
  * Build the Express application. Kept separate from server.js so tests can
@@ -34,6 +35,7 @@ export function createApp({ repo }) {
 
   app.use('/api/auth', createAuthRouter());
   app.use('/api', createPublicRouter(repo));
+  app.use('/api', createContributeRouter(repo));
   app.use('/api/admin', createAdminRouter(repo));
 
   app.use('/api', notFoundHandler());

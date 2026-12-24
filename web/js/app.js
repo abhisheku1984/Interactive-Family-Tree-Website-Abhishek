@@ -10,7 +10,7 @@ import { renderTree } from './pages/tree.js';
 import { renderMembers } from './pages/members.js';
 import { renderPerson } from './pages/person.js';
 import { renderHistory } from './pages/history.js';
-import { renderAdd } from './pages/add.js';
+import { renderUpdate } from './pages/update.js';
 import { renderAdmin } from './pages/admin.js';
 
 const NAV = [
@@ -18,7 +18,7 @@ const NAV = [
   { href: '/tree', label: 'Family tree', patterns: ['/tree'] },
   { href: '/members', label: 'Members', patterns: ['/members', '/person/:personId'] },
   { href: '/history', label: 'History', patterns: ['/history'] },
-  { href: '/add', label: 'Add member', patterns: ['/add'] },
+  { href: '/update', label: 'Update info', patterns: ['/update', '/add'] },
   { href: '/admin', label: 'Admin', patterns: ['/admin'] },
 ];
 
@@ -183,7 +183,9 @@ async function boot() {
       '/members': renderMembers,
       '/person/:personId': renderPerson,
       '/history': renderHistory,
-      '/add': renderAdd,
+      '/update': renderUpdate,
+      // Old links from the Google-Form era still work.
+      '/add': renderUpdate,
       '/admin': renderAdmin,
     },
     { onNavigate: () => renderHeader() },

@@ -85,18 +85,25 @@ before(async () => {
 
   // Expose the browser globals the app modules expect. Some (e.g. navigator)
   // are getter-only on globalThis in Node and must be redefined, not assigned.
-  for (const key of ['window', 'document', 'Node', 'Element', 'HTMLElement', 'CustomEvent', 'Event', 'KeyboardEvent']) {
+  for (const key of ['window', 'document', 'Node', 'Element', 'HTMLElement', 'CustomEvent', 'Event', 'KeyboardEvent', 'FormData']) {
     Object.defineProperty(globalThis, key, { value: dom.window[key] ?? dom.window, configurable: true, writable: true });
   }
   globalThis.window.scrollTo = () => {};
 
   // Relative URLs need an origin in Node's fetch; the app must keep using
-  // same-origin relative paths, which this stub proves.
+  // same-origin relative paths, which this stub proves. A cookie jar stands in
+  // for the browser's, so signing in actually carries the session forward.
   const realFetch = globalThis.fetch;
-  globalThis.fetch = (input, init) => {
+  let cookieJar = '';
+  globalThis.fetch = async (input, init = {}) => {
     const url = typeof input === 'string' ? input : input.url;
     if (!url.startsWith('/')) throw new Error(`Client made a non-relative request: ${url}`);
-    return realFetch(`${base}${url}`, init);
+    const headers = { ...(init.headers || {}) };
+    if (cookieJar) headers.cookie = cookieJar;
+    const response = await realFetch(`${base}${url}`, { ...init, headers });
+    const setCookie = response.headers.get('set-cookie');
+    if (setCookie) cookieJar = setCookie.split(';')[0];
+    return response;
   };
 
   dom.window.addEventListener('error', (event) => errors.push(String(event.error || event.message)));
@@ -116,7 +123,7 @@ test('the shell renders the brand and navigation', async () => {
   const brand = document.querySelector('.brand__name').textContent;
   assert.ok(brand.length > 0);
   const links = [...document.querySelectorAll('.site-nav a')].map((a) => a.textContent);
-  assert.deepEqual(links, ['Overview', 'Family tree', 'Members', 'History', 'Add member', 'Admin']);
+  assert.deepEqual(links, ['Overview', 'Family tree', 'Members', 'History', 'Update info', 'Admin']);
 });
 
 test('the home page renders statistics from the API', async () => {
@@ -135,10 +142,22 @@ test('titles use the configured site name', async () => {
   assert.equal(document.title, 'The Rampur Family');
 });
 
-test('the sample-data banner is shown in emulator mode', () => {
-  const banner = document.getElementById('sample-banner');
+test('the local-storage note is shown instead of a sample-data warning', () => {
+  const banner = document.getElementById('storage-note');
   assert.equal(banner.hidden, false);
-  assert.match(banner.textContent, /Sample data/);
+  assert.match(banner.textContent, /Family archive/);
+  assert.ok(!/sample/i.test(banner.textContent), 'there is no sample data left to warn about');
+});
+
+test('an empty archive renders the first-run screen, not a wall of zeroes', async () => {
+  const { emptyArchiveView } = await import('../web/js/pages/home.js');
+  const view = emptyArchiveView({ siteName: 'The Rampur Family', formUrl: '' });
+  assert.match(view.textContent, /The story of/);
+  assert.match(view.textContent, /archive is empty/i);
+
+  const primary = [...view.querySelectorAll('a')].find((link) => link.getAttribute('href') === '/update');
+  assert.ok(primary, 'the first-run screen must point at the update page');
+  assert.match(primary.textContent, /Add the first family member/);
 });
 
 test('the tree page draws cards and connectors', async () => {
@@ -188,12 +207,45 @@ test('the history page lists long-form stories', async () => {
   assert.match(document.querySelector('.story').textContent, /Shyam Lal/);
 });
 
-test('the add-member page explains the form flow', async () => {
+test('the update page asks for the family code when locked', async () => {
   const { navigate } = await import('../web/js/router.js');
-  await navigate('/add');
-  await waitFor(() => document.querySelector('h1'), { label: 'add page' });
-  const link = [...document.querySelectorAll('a')].find((a) => a.href.includes('forms.example.com'));
-  assert.ok(link, 'the configured Google Form URL should be linked');
+  await navigate('/update');
+  await waitFor(() => document.querySelector('h1')?.textContent.includes('Update'), { label: 'update page' });
+  assert.match(document.querySelector('main').textContent, /family access code/i);
+  assert.ok(!document.querySelector('.tabs'), 'no editor before unlocking');
+});
+
+test('a family member can edit a record from the update page', async () => {
+  const { api } = await import('../web/js/api.js');
+  const { loadSession } = await import('../web/js/state.js');
+  const { render } = await import('../web/js/router.js');
+
+  await api.unlockFamily('test-family-code');
+  await loadSession();
+  // Already on /update from the previous test, so re-render rather than navigate.
+  await render();
+  await waitFor(() => document.querySelector('.tabs'), { label: 'editor tabs' });
+
+  // The directory lists everyone the family tier can see.
+  await waitFor(() => document.querySelectorAll('.person-pick').length, { label: 'person picks' });
+  const pick = [...document.querySelectorAll('.person-pick')].find((node) => node.textContent.includes('Abhishek Kumar'));
+  assert.ok(pick, 'the person to edit should be listed');
+  pick.click();
+
+  await waitFor(() => document.querySelector('form input[name="fullName"]'), { label: 'edit form' });
+  const nameInput = document.querySelector('form input[name="fullName"]');
+  assert.equal(nameInput.value, 'Abhishek Kumar');
+
+  // Change the profession and save: the record updates, no reload needed.
+  const profession = document.querySelector('form input[name="profession"]');
+  profession.value = 'Architect';
+  document.querySelector('form').dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
+
+  await waitFor(() => window.location.pathname.startsWith('/person/'), { label: 'redirect to profile' });
+  await waitFor(() => document.body.textContent.includes('Architect'), { label: 'updated profession' });
+  const { api: apiAfter } = await import('../web/js/api.js');
+  const fresh = await apiAfter.person('FAM-000005');
+  assert.equal(fresh.person.profession, 'Architect');
 });
 
 test('the admin page asks for a password when not signed in', async () => {

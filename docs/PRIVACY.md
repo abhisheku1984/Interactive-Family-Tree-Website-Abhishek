@@ -65,6 +65,28 @@ profile can explain why something is missing instead of looking broken.
 * Withdrawing consent is just a sheet edit — set the cell to `No`. The next sync
   removes the person from public view; nothing else needs to change.
 
+## Who can change a record
+
+The family access code is the editing boundary, not the reading one.
+
+* Anyone with the code (a **family** session) can edit any record they can see,
+  and can add new people. This is deliberate: relatives correcting each other's
+  details is the point of the archive, and it removes a single-maintainer
+  bottleneck.
+* Writes require a CSRF token from that session and are rate limited per IP.
+* Fields a contributor may not change: Person ID and verification status.
+* New records default to **family-only** visibility with **consent: no**, so an
+  added person is not silently published.
+* With `CONTRIBUTIONS_AUTO_VERIFY=false`, edits are stamped `Pending` and stay
+  out of public view until an administrator approves them.
+* Administrators can correct or undo anything, and every contribution is logged
+  server-side (mode, person ID, tier, IP).
+* `CONTRIBUTIONS_ENABLED=false` (or `CONTRIBUTIONS_REQUIRE_FAMILY_CODE=false` to
+  remove the gate) changes this boundary — see the README before doing either.
+
+The practical rule: **treat the family access code like a house key, and change
+it if it circulates too widely.**
+
 ## Sessions and credentials
 
 * Admin and family sessions are HMAC-signed cookies: `HttpOnly`, `SameSite=Strict`,

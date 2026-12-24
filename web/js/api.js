@@ -74,6 +74,9 @@ export const api = {
   history: () => request('/api/history'),
   revision: () => request('/api/revision'),
 
+  contributeCapabilities: () => request('/api/contribute/capabilities'),
+  contribute: (payload) => request('/api/contribute', { method: 'POST', body: payload }),
+
   adminOverview: () => request('/api/admin/overview'),
   adminSync: () => request('/api/admin/sync', { method: 'POST' }),
   adminUpdate: (personId, patch) => request(`/api/admin/person/${encodeURIComponent(personId)}`, { method: 'PATCH', body: { patch } }),

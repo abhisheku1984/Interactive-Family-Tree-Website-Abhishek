@@ -100,6 +100,13 @@ export function projectPerson(person, tier, graph, now = new Date()) {
     out.email = person.email || '';
     out.phone = person.phone || '';
     out.consentGiven = Boolean(person.consentGiven);
+    out.consentAnswered = Boolean(person.consentAnswered);
+    // Editable settings and relationship IDs: family members need both to use
+    // the update page. They describe the record itself, not private data.
+    out.visibility = person.visibility;
+    out.fatherId = person.fatherId || '';
+    out.motherId = person.motherId || '';
+    out.spouseIds = Array.isArray(person.spouseIds) ? [...person.spouseIds] : [];
   }
 
   if (tier === TIERS.admin) {

@@ -1,9 +1,20 @@
 # Connecting Google Forms and Google Sheets
 
-Two supported paths. The service account is the most robust; the Apps Script
-bridge avoids creating a Google Cloud project.
+Google is **optional**. By default the archive is a JSON file on your server,
+filled through the website's own *Update info* page. Use a Google Sheet when you
+want the data in a spreadsheet your family already has, when you already
+collect responses through a Form, or when you want Google's version history and
+access control.
 
-Both keep credentials on the server. Nothing in the browser ever talks to Google.
+Two supported paths. The service account is the most robust; the Apps Script
+bridge avoids creating a Google Cloud project. Both keep credentials on the
+server — nothing in the browser ever talks to Google.
+
+**Moving from local storage to a sheet:** export or copy the records into the
+sheet (or just start adding them there), set the environment below, and restart.
+The website's update page writes to whichever store is configured; you do not
+need to change anything else. The reverse move (sheet → local file) is a
+copy-paste of the two tables into `data/family.json`.
 
 ---
 
@@ -67,7 +78,11 @@ SHEETS_WRITE_BACK=false     # true for admin write-back (needs Editor)
 ```
 
 8. Restart the server. The startup log prints how many people it read, and the
-   emulator banner disappears.
+   home page shows your records instead of the first-run screen.
+
+> **Editing from the website** writes to this sheet. That needs
+> `SHEETS_WRITE_BACK=true` and **Editor** access. Without them, the site is
+> read-only and `/update` explains that saving is switched off.
 
 ### Troubleshooting
 
@@ -112,7 +127,7 @@ rejected before the script touches the sheet.
 
 ## 3. First sync checklist
 
-1. `SHEETS_MODE` is not `emulator`, and the sample-data banner is gone.
+1. `SHEETS_MODE` is `service-account` or `apps-script`, and `/admin` shows that mode under *Data source*.
 2. Sign in at `/admin` and open **Records** — submissions appear as `Pending`.
 3. Work through **Issues**: fix `missing_reference` and `ancestry_cycle` entries in the sheet.
 4. Merge anything under **Duplicates**.

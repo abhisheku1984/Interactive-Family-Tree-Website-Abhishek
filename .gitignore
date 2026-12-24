@@ -14,4 +14,4 @@ build/
 credentials/
 *service-account*.json
 *.pem
-data/emulator.json
+data/

@@ -5,97 +5,116 @@
 ```
 ┌──────────────────────────────────────────────────────────────────────┐
 │ Browser — plain ES modules, no build step, no secrets                │
-│   pages: home · tree · members · person · history · add · admin      │
-│   tree: layout engine (pure) + canvas (DOM cards over SVG connectors) │
+│   pages: home · tree · members · person · history · update · admin   │
+│   update page: search → edit form → POST /api/contribute             │
+│   tree: layout engine (pure) + canvas (DOM cards over SVG connectors)│
 └───────────────────────────────┬──────────────────────────────────────┘
                                 │ same-origin JSON, HttpOnly session cookie
 ┌───────────────────────────────▼──────────────────────────────────────┐
 │ Node 20+ / Express                                                   │
 │                                                                      │
-│  middleware: CSP + security headers → session/tier → routes → errors  │
+│  middleware: CSP + security headers → session/tier → routes → errors │
 │                                                                      │
 │  repository (src/server/data/repository.js)                          │
-│    readAll() ──► normalize ──► assign IDs ──► merge duplicates ──►    │
+│    readAll() ──► normalize ──► assign IDs ──► merge duplicates ──►   │
 │                  resolve names ──► build graph ──► validate ──►       │
 │                  cache snapshot (TTL, single-flight)                 │
 │                                                                      │
-│  query helpers: tree() members() person() historyStories() overview() │
-│  mutations:     updatePerson() verifyPerson() mergePeople()          │
+│  queries:   tree() members() person() historyStories() overview()    │
+│  writes:    contribute() updatePerson() verifyPerson() merge()       │
 └───────────────────────────────┬──────────────────────────────────────┘
                                 │ adapter interface (readAll/updateCells/appendRows)
         ┌───────────────────────┼────────────────────────┐
         ▼                       ▼                        ▼
-  service-account          apps-script              emulator
-  Sheets API v4            Web App + secret         local JSON
-  (production)             (production alt)         (development only)
-        │                       │                        │
-        └───────────────────────┴────────► Google Sheet (People + Relationships)
+   local file              service-account          apps-script
+   JSON on disk            Sheets API v4            Web App + secret
+   (default)               (production)             (production alt)
 ```
 
 ## Why these choices
 
 **One adapter interface, three implementations.**
 `readAll()` returns `{ people: {headers, rows}, relationships, meta }`. Everything
-downstream is adapter-agnostic, so the emulator exercises exactly the same code
-path as production. The emulator is refused when `NODE_ENV=production`.
+downstream — including the update page's writes — is adapter-agnostic, so the
+local file exercises exactly the same code path as a Google Sheet.
+
+**Local file by default.** A family archive should work without registering a
+cloud project. The file is written atomically (temp file + rename) and mutations
+are serialised through a promise queue, because read-modify-write on one file is
+not re-entrant. If the file cannot be parsed, the adapter throws instead of
+overwriting it.
 
 **No Google SDK.** The service-account adapter signs an RS256 JWT with Node's
-`crypto` and exchanges it for an OAuth2 access token, then calls the REST API
-directly. That removes a large dependency, keeps every request auditable, and
-means credentials are read from disk on the server only.
+`crypto`, exchanges it for an OAuth2 token, and calls the REST API directly.
 
-**Server-side privacy.** Visibility and consent are evaluated in
-`privacy.js` while the payload is built. Suppressed fields are never serialised,
-so there is no "hide it with CSS" failure mode and no way for a visitor to read a
-private record from a crafted request.
+**Server-side privacy.** Visibility and consent are evaluated in `privacy.js`
+while the payload is built, so suppressed fields are never serialised. There is
+no client-side hiding to bypass.
 
-**The sheet is the schema.** Google Forms writes a header row from question
-titles, and those titles change. Headers are therefore matched through an alias
-table (`normalize.js`) rather than by position; unknown columns are preserved and
-reported to the admin instead of breaking the import.
+**The schema is data, not code.** A Google Form decides the column titles, and
+they change. Headers are matched through an alias table (`normalize.js`);
+unknown columns are preserved and reported to the admin instead of breaking the
+import.
 
-**Derived, never stored, relationships.** Children are computed from
-`father/mother` links and the Relationships sheet; siblings, uncles, cousins and
-generations are all derived in `graph.js`. Nothing is duplicated back into the
-sheet, so the sheet cannot contradict itself.
+**Derived, never stored, relationships.** Children, siblings, uncles, cousins and
+generations are computed in `graph.js` from parent/spouse links. Nothing is
+written back that could contradict the source.
 
 **Snapshot cache with single-flight.** A TTL cache (default 60s) serves the
-normalised snapshot. Concurrent requests share one rebuild. If a refresh fails
-but an earlier snapshot exists, the API serves the stale snapshot with a warning
-rather than taking the whole site down because Google had a bad minute.
+normalised snapshot; concurrent requests share one rebuild. Every write calls
+`invalidate()`, so a contribution is visible on the next request. If a refresh
+fails but an older snapshot exists, the API serves it with a warning.
 
-**Pure layout, imperative view.** `tree/layout.js` takes nodes + edges and returns
-coordinates and SVG path strings — no DOM, fully unit-testable. `tree/view.js`
-only renders and handles input. That split is what makes "no overlapping cards"
-and "spouses adjacent" testable assertions.
+**Pure layout, imperative view.** `tree/layout.js` turns nodes + edges into
+coordinates and SVG paths with no DOM access, which makes "no overlaps" and
+"spouses adjacent" testable. `tree/view.js` only renders and handles input.
+
+## The contribution path
+
+```
+POST /api/contribute            family tier + CSRF + per-IP rate limit
+  └─ repository.contribute()
+       ├─ reject fields a contributor may not set (personId, status)
+       ├─ coerce + validate each field (dates, email, phone, URLs, IDs)
+       ├─ update: write only the changed cells of that person's row(s)
+       │           (+ Last Updated, + Status when auto-verify is off)
+       ├─ create: derive a stable Person ID, default visibility 'family',
+       │           append one row
+       └─ invalidate() → next request rebuilds the snapshot
+```
+
+Two invariants worth stating:
+
+* **A field with no matching column is an error, not a silent no-op.** If the
+  table has no `Birthplace` column, the save fails with `no_matching_columns`
+  naming it. Silently dropping a value would look like success.
+* **Only changed fields are sent.** The page diffs the form against the record it
+  loaded, so two relatives editing different fields cannot clobber each other.
 
 ## Request lifecycle (public tree)
 
-1. `attachSession` reads the signed cookie and sets `req.tier` (`public`/`family`/`admin`).
+1. `attachSession` reads the signed cookie and sets `req.tier`.
 2. `repo.tree(tier)` gets the cached snapshot (rebuilding if stale).
-3. Visible people are filtered by `canView(record, tier)`.
+3. Records are filtered by `canView(record, tier)`.
 4. Each visible person is projected to a field allow-list (`projectPerson`).
-5. Edges are filtered to pairs where both ends are visible, so a hidden person
-   cannot be inferred from a dangling connector.
-6. Components are numbered so the client can lay separate branches out side by side.
+5. Edges are filtered to pairs where both ends are visible.
+6. Components are numbered so the client can lay branches out side by side.
 
 ## Failure behaviour
 
 | Failure | Behaviour |
 | --- | --- |
-| Google unreachable, previous snapshot exists | Stale snapshot + `warning` in the payload; UI shows a banner |
-| Google unreachable, no snapshot | `502 upstream_error` with an actionable message (e.g. "share the sheet with …") |
-| Sheet has no People tab | `502` naming the sheet and listing the tabs that do exist |
-| Row has no name | Row reported as a validation error, other rows still load |
-| Parent ID does not exist | Link ignored, reported as `missing_reference` for an admin |
+| Storage unreachable, previous snapshot exists | Stale snapshot + `warning` banner in the UI |
+| Storage unreachable, no snapshot | `502 upstream_error` with an actionable message |
+| Local file is not valid JSON | Refuses to read or write; the file is left untouched |
+| Row has no name | Reported as a validation error; other rows still load |
+| Parent ID does not exist | Link ignored, reported as `missing_reference` |
 | Ancestry cycle | Broken for display, reported as `ancestry_cycle` |
-| Write-back disabled | `501` explaining exactly which setting to change |
+| Write-back disabled | `501` naming the setting to change |
 
 ## Scaling notes
 
-Family archives are small (hundreds of people). At that size the whole sheet is
-re-read on each cache expiry, the graph lives in memory, and the client lays out
-every node. If a family ever exceeded a few thousand records, the natural
-next steps are: paginate the tree by ancestor focus (the API already accepts
-`?root=`), and persist the snapshot in Redis so instances share one copy instead
-of one per process.
+Family archives are small (hundreds of people): the whole store is read on each
+cache expiry, the graph lives in memory, and the client lays out every node. At a
+few thousand records the natural steps are paginating the tree by ancestor focus
+(the API accepts `?root=`) and sharing the snapshot across instances.

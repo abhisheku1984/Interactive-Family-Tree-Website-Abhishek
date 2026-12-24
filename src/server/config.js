@@ -87,7 +87,9 @@ if (!sessionSecret) {
   sessionSecretIsEphemeral = true;
 }
 
-const sheetsMode = (read('SHEETS_MODE', 'emulator') || 'emulator').toLowerCase();
+const rawSheetsMode = (read('SHEETS_MODE', 'local') || 'local').toLowerCase();
+// 'emulator' was the old name for local file storage; keep old .env files working.
+const sheetsMode = rawSheetsMode === 'emulator' ? 'local' : rawSheetsMode;
 
 export const config = Object.freeze({
   env: nodeEnv,
@@ -112,8 +114,13 @@ export const config = Object.freeze({
     appsScriptSecret: read('APPS_SCRIPT_SHARED_SECRET', ''),
     cacheTtlSeconds: Math.max(0, readInt('SHEETS_CACHE_TTL_SECONDS', 60)),
     maxTreeNodes: Math.max(0, readInt('MAX_TREE_NODES', 0)),
-    writeBack: readBool('SHEETS_WRITE_BACK', false),
-    emulatorFile: path.resolve(ROOT_DIR, read('EMULATOR_DATA_FILE', './data/emulator.json')),
+    // Writing back is the whole point of local storage, but it must be opted
+    // into for Google Sheets, where it needs Editor access.
+    writeBack: readBool('SHEETS_WRITE_BACK', sheetsMode === 'local'),
+    localFile: path.resolve(
+      ROOT_DIR,
+      read('LOCAL_DATA_FILE', read('EMULATOR_DATA_FILE', './data/family.json')),
+    ),
   }),
 
   auth: Object.freeze({
@@ -133,6 +140,16 @@ export const config = Object.freeze({
     jsonBodyLimit: '256kb',
   }),
 
+  // Who may change records through the website itself.
+  contributions: Object.freeze({
+    enabled: readBool('CONTRIBUTIONS_ENABLED', true),
+    requireFamilyCode: readBool('CONTRIBUTIONS_REQUIRE_FAMILY_CODE', true),
+    // true = a family member's edit is live immediately.
+    // false = edits are written as Pending for an administrator to approve.
+    autoVerify: readBool('CONTRIBUTIONS_AUTO_VERIFY', true),
+    perHour: Math.max(1, readInt('CONTRIBUTIONS_PER_HOUR', 30)),
+  }),
+
   security: Object.freeze({
     // Nothing may frame the site by default (clickjacking defence). Hosted
     // preview panes opt in via FRAME_ANCESTORS; production must stay 'self'.
@@ -147,9 +164,9 @@ export const config = Object.freeze({
 export function validateConfig(cfg = config) {
   const problems = [];
 
-  if (!['emulator', 'service-account', 'apps-script'].includes(cfg.sheets.mode)) {
+  if (!['local', 'service-account', 'apps-script'].includes(cfg.sheets.mode)) {
     problems.push(
-      `SHEETS_MODE="${cfg.sheets.mode}" is not recognised. Use "service-account", "apps-script", or "emulator" (development only).`,
+      `SHEETS_MODE="${cfg.sheets.mode}" is not recognised. Use "local" (data stored on this server), "service-account", or "apps-script".`,
     );
   }
 
@@ -170,9 +187,6 @@ export function validateConfig(cfg = config) {
   }
 
   if (cfg.isProduction) {
-    if (cfg.sheets.mode === 'emulator') {
-      problems.push('SHEETS_MODE=emulator is a development fixture and refuses to run when NODE_ENV=production.');
-    }
     if (cfg.auth.sessionSecretIsEphemeral) {
       problems.push('SESSION_SECRET must be set in production (sessions would be invalidated on every restart).');
     }
@@ -204,8 +218,8 @@ if (config.auth.sessionSecretIsEphemeral) {
     'SESSION_SECRET is not set; an ephemeral secret was generated. Sessions will not survive a restart.',
   );
 }
-if (config.sheets.mode === 'emulator') {
+if (config.sheets.mode === 'local') {
   warnings.push(
-    'SHEETS_MODE=emulator — serving local fixture data. Set SHEETS_MODE=service-account with SPREADSHEET_ID to read a real Google Sheet.',
+    `Records are stored in ${config.sheets.localFile} on this server. Back that file up; set SHEETS_MODE=service-account to use a Google Sheet instead.`,
   );
 }

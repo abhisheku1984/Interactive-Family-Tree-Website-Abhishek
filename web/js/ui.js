@@ -66,6 +66,7 @@ const ICONS = {
   link: 'M10 13a5 5 0 0 0 7 0l2-2a5 5 0 0 0-7-7l-1 1M14 11a5 5 0 0 0-7 0l-2 2a5 5 0 0 0 7 7l1-1',
   pin: 'M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11Zm0-8.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z',
   lock: 'M7 10V8a5 5 0 0 1 10 0v2h1v11H6V10h1Zm2 0h6V8a3 3 0 0 0-6 0v2Z',
+  edit: 'M4 20h4L19 9l-4-4L4 16v4Zm11-15 4 4 2-2-4-4-2 2Z',
 };
 
 export function icon(name, { size = 16, className = '' } = {}) {

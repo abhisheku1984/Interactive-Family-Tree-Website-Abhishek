@@ -204,7 +204,7 @@ function overviewPanel(data) {
         'dl',
         { class: 'detail-list' },
         h('dt', {}, 'Mode'),
-        h('dd', {}, data.meta.mode === 'emulator' ? 'Emulator (sample data)' : data.meta.mode === 'service-account' ? 'Google Sheets API (service account)' : 'Apps Script Web App'),
+        h('dd', {}, data.meta.mode === 'local' ? 'Local file on this server' : data.meta.mode === 'service-account' ? 'Google Sheets API (service account)' : 'Apps Script Web App'),
         h('dt', {}, 'Spreadsheet'),
         h('dd', {}, data.meta.spreadsheetId || '—'),
         h('dt', {}, 'Sheets found'),
@@ -214,11 +214,15 @@ function overviewPanel(data) {
         h('dt', {}, 'Revision'),
         h('dd', {}, h('code', { class: 'tiny' }, data.meta.revision || '—')),
       ),
-      data.meta.isSampleData
+      data.meta.isLocalStore
         ? callout({
-            type: 'warn',
-            title: 'Running on sample data',
-            children: h('p', { class: 'small muted', style: { margin: '4px 0 0' } }, 'Set SHEETS_MODE=service-account, SPREADSHEET_ID and GOOGLE_APPLICATION_CREDENTIALS to read the real family sheet.'),
+            type: 'info',
+            title: 'Stored on this server',
+            children: h(
+              'p',
+              { class: 'small muted', style: { margin: '4px 0 0' } },
+              'Records live in a JSON file next to the application. Back it up regularly. Set SHEETS_MODE=service-account (or apps-script) to keep the archive in a Google Sheet instead.',
+            ),
           })
         : null,
     ),

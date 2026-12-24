@@ -26,7 +26,7 @@ export async function renderTree({ main, search }) {
         emptyState({
           title: 'The tree is empty',
           message: 'No family records are visible yet. If you have just added the spreadsheet, an administrator needs to verify submissions first.',
-          action: h('a', { class: 'btn btn--ghost', href: '/add' }, 'Add a family member'),
+          action: h('a', { class: 'btn btn--ghost', href: '/update' }, 'Add a family member'),
         }),
       ),
     );

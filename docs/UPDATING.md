@@ -1,0 +1,84 @@
+# Updating family information
+
+A guide for relatives — no technical knowledge needed. Give this to anyone who
+asks how to fix their details.
+
+## 1. Open the site and press **Update info**
+
+It is in the top navigation, and also appears as **Update details** on every
+person's page.
+
+## 2. Enter the family access code
+
+The archive is editable by the family. Ask whoever set it up, or any relative
+who has used the page before. Your browser remembers it for a few hours.
+
+You can always browse the public tree without the code — the code is only needed
+to *change* something.
+
+## 3. Choose what you are doing
+
+**Update an existing record** — search for the person (name, village or
+profession), click their name, and the form opens filled in with what the archive
+already knows.
+
+**Add someone new** — for a relative who is not in the archive yet.
+
+## 4. Fill in what you know
+
+You do not need to complete everything. The fields that matter most:
+
+| Field | Why it matters |
+| --- | --- |
+| **Full name** | The name the archive displays. Corrections here fix the name everywhere. |
+| **Date of birth** | A year is enough (`1948`). Use `circa` or `?` if approximate. |
+| **Father / Mother** | These create the tree. Choosing them from the dropdown is what places a person in the right generation. |
+| **Spouse** | Add one or more. Pick from the list, then press **Add**. |
+| **Privacy** | Public, family only, or private — see below. |
+| **Consent** | Tick it only if the person has agreed to be shown publicly. |
+
+Longer fields — biography, family background, historical notes — are what make
+the archive interesting. A paragraph about a migration, a trade, or a
+half-remembered story is worth more than a perfectly formatted empty record.
+
+## 5. Save
+
+Press **Save changes** (or **Add this person**). The record updates immediately:
+the tree, the directory and the person's page all reflect it straight away.
+
+If you changed something by mistake, edit it again — nothing is permanent.
+
+## Privacy, in one table
+
+| Setting | Visitors (no code) | Family (with code) | Administrators |
+| --- | --- | --- | --- |
+| Public | see the record | see | see |
+| Family only | cannot see it | see | see |
+| Private | cannot see it | cannot see it | see |
+
+Two extra rules that apply to everyone:
+
+* A **living person without consent** is never shown to visitors, even if the
+  record is marked public.
+* **Contact details** (email, phone) are never shown to visitors at all.
+
+If you are unsure, choose **Family only**. An administrator can widen it later,
+and it is much easier to publish a record than to un-publish one.
+
+## Common questions
+
+**Someone is already listed twice.** Don't delete anything — tell an
+administrator. Duplicates are merged properly, which also repoints children and
+spouses to the surviving record.
+
+**A parent is missing from the dropdown.** Add them first (Add someone new), then
+come back and link them. The dropdown lists everyone already in the archive.
+
+**I cannot find my own record.** Use *Add someone new*. An administrator may
+merge it with an existing entry later.
+
+**I do not have the access code.** Ask the person who set up the archive. It is
+deliberately not shown anywhere on the public site.
+
+**Will other people see my email?** Only relatives signed in with the family
+code. It is never sent to anonymous visitors.

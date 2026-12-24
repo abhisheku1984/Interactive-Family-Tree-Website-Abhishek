@@ -1,165 +1,159 @@
 # Interactive Family Tree
 
-A private, generation-based family archive. Relatives submit their details through
-a **Google Form**; responses land in the family **Google Sheet**; this site reads
-that sheet through the Google Sheets API (or a secure Apps Script bridge) and
-turns it into an interactive family tree, a searchable directory and a set of
-individual profiles.
+A private family archive with its own editing page. Relatives open **Update
+info**, find their record, correct it, and the change is live on the site
+immediately — tree, directory, profiles and history all read from the same
+store, so nothing has to be re-imported or rebuilt.
 
-Nothing is hardcoded: the tree, directory, profiles and history pages are all
-rendered from the spreadsheet, and every privacy rule is enforced **server-side**
-before the browser ever sees the data.
+Records live either in a **JSON file on the server** (the default — no Google
+account needed) or in a **Google Sheet** filled by a Google Form. The website,
+the privacy rules and the tree are identical either way.
 
 ```
-Google Form  →  Google Sheet  →  Node API  →  Browser
-                                  │
-                                  ├─ normalise → validate → dedupe → graph
-                                  ├─ generations, siblings, cousins, in-laws
-                                  └─ privacy filtering per viewer tier
+                    ┌─────────────────┐
+  Update info page ─▶│   the archive   │◀─ Google Form (optional)
+  (family code)     │ local file or   │
+                    │ Google Sheet    │
+                    └────────┬────────┘
+                             │ normalise → IDs → graph → privacy
+                             ▼
+                  tree · directory · profiles · history
 ```
+
+## Quick start
+
+```bash
+npm install
+cp .env.example .env         # then set, at minimum:
+#   ADMIN_PASSWORD=...        (12+ characters)
+#   FAMILY_ACCESS_CODE=...    (what relatives type to edit)
+#   SESSION_SECRET=...        (node -e "console.log(require('crypto').randomBytes(48).toString('hex'))")
+npm start
+```
+
+Open <http://localhost:3000>. The archive is **empty on first run** — that is
+intentional. The home page walks you through adding the first family member.
+
+There is no demo data anywhere in this build: every record on the site is one
+that a member of the family entered.
+
+### First five minutes
+
+1. Open **Update info** → *Add someone new*.
+2. Enter the family access code.
+3. Add the oldest person you know (name and a birth year is enough).
+4. Add their spouse, then their children, choosing the father/mother from the
+   dropdowns. The tree builds itself from those links.
+5. Share the site URL and the access code with your relatives. They can correct
+   their own records from then on.
+
+## The Update info page
+
+`/update` is the heart of the site.
+
+| | |
+| --- | --- |
+| **Who can use it** | Anyone with the family access code (and administrators). Visitors see a prompt explaining how to get the code. |
+| **Update an existing record** | Search the directory, pick the person, edit any field, save. Only the fields you actually change are written. |
+| **Add someone new** | A form with the same fields plus father/mother/spouse pickers. New records default to *family only* so nothing becomes public by accident. |
+| **What it changes** | The stored record — immediately. No approval step by default, no import, no waiting for a sync. |
+| **What it cannot change** | Person IDs and verification status; those stay with administrators. |
+| **Guardrails** | Family code required, CSRF-checked, rate limited per IP, every field validated server-side (dates, emails, phone numbers, photo URLs, existing person IDs only), and a field with no matching column is reported loudly instead of silently dropped. |
+
+Family members can also reach it from any profile page via **Update details**.
+
+Prefer an approval step? Set `CONTRIBUTIONS_AUTO_VERIFY=false`: edits are then
+written with `Status: Pending` and stay out of public view until an
+administrator verifies them in `/admin`.
+
+Prefer no access code? `CONTRIBUTIONS_REQUIRE_FAMILY_CODE=false` opens editing to
+anyone who finds the site — only do that on a private network.
+
+Turn the whole thing off with `CONTRIBUTIONS_ENABLED=false`.
+
+## Where the data lives
+
+### Local file (default)
+
+`data/family.json` — a plain JSON file holding the same two tables a
+spreadsheet would (`People` and `Relationships`).
+
+* Created automatically, empty, on first request.
+* Written atomically (temp file + rename) and serialised, so a crash or two
+  simultaneous edits cannot corrupt it.
+* **Back it up.** It is your archive. `cp data/family.json backup-$(date +%F).json`
+  is a perfectly good strategy; put the file on a volume that survives redeploys.
+* If the file cannot be parsed, the server refuses to start writing to it rather
+  than overwriting your family's history.
+
+### Google Sheet (optional)
+
+Set `SHEETS_MODE=service-account` (or `apps-script`) and the same site reads and
+writes a real spreadsheet — see **[docs/GOOGLE-SETUP.md](docs/GOOGLE-SETUP.md)**.
+This is also the migration path if your family already has Form responses: point
+the site at the sheet, run *Assign missing IDs* in `/admin`, done.
+
+The website's update page writes to whichever store is configured. Nothing else
+changes.
 
 ## What you get
 
 | Area | Details |
 | --- | --- |
-| **Interactive tree** | Generation rows, couple units, elbow connectors, zoom/pan (mouse, trackpad, touch), search with jump-to-person, collapse a person's descendants, hide whole generations, "fit" and "expand all" |
-| **Profiles** | Photograph, dates, birthplace, education, profession, family background, ancestral village, biography, historical notes, plus clickable father/mother/grandparents/spouse(s)/children/siblings/uncles/aunts/cousins/nephews/grandchildren and a line-of-descent chain |
+| **Update info** | Family-code-gated editing and adding, with relationship pickers, privacy controls, consent and validation |
+| **Interactive tree** | Generation rows, couple units, elbow connectors, zoom/pan, search with jump-to, collapse descendants, hide generations |
+| **Profiles** | Photograph, dates, places, education, profession, biography, historical notes, plus clickable parents, grandparents, spouses, children, siblings, uncles/aunts, cousins, nephews and a line of descent |
 | **Directory** | Search across names, villages, professions and branches; filter by branch and generation; sort and paginate |
-| **History** | Long-form stories pulled from the biography and historical-note columns |
-| **Admin dashboard** | Verify / unverify, edit fields (written back to the sheet), merge duplicates with reference rewriting, validation issue list, duplicate suggestions, live sync |
-| **Privacy** | Three visibility levels (`public`, `family`, `private`) **plus** a consent gate for living people and an automatic hold on unverified submissions |
-| **Integrity** | Stable Person IDs, duplicate-merge with conflict reporting, cycle detection, dangling-reference detection, parent-age and gender-role checks |
-
-## Quick start (no Google account needed)
-
-The bundled **emulator** serves a 39-submission, six-generation fixture shaped exactly
-like a real Form export, so you can run everything before touching Google.
-
-```bash
-npm install
-cp .env.example .env          # then edit the next three lines
-#   ADMIN_PASSWORD=...        (12+ characters)
-#   FAMILY_ACCESS_CODE=...    (for family-only records)
-#   SESSION_SECRET=...        (node -e "console.log(require('crypto').randomBytes(48).toString('hex'))")
-npm start
-```
-
-Open <http://localhost:3000>. The banner across the top reminds you that the
-development emulator — not your sheet — is the data source.
-
-The 39 submissions resolve to 38 people and deliberately contain the awkward cases: an ancestor whose name was
-never recorded, a second marriage, a living person without consent, a private
-record, a duplicate submission with conflicting details, two different people
-with the same name, an unconnected submission and a separate family branch.
-
-## Connecting the real Google Sheet
-
-Full walkthrough: **[docs/GOOGLE-SETUP.md](docs/GOOGLE-SETUP.md)**. The short version:
-
-1. Create a Google Form whose questions match the column list below.
-2. Link its responses to a Google Sheet (Forms does this automatically).
-3. In Google Cloud, create a service account, enable the **Google Sheets API**, and download a JSON key.
-4. Share the spreadsheet with the service account's `client_email` as **Viewer**
-   (use **Editor** only if you want the admin dashboard to write back).
-5. Set the environment:
-
-```bash
-SHEETS_MODE=service-account
-SPREADSHEET_ID=1AbC...your-spreadsheet-id
-GOOGLE_APPLICATION_CREDENTIALS=./credentials/service-account.json
-SHEETS_WRITE_BACK=true      # optional: enable admin edits
-```
-
-Prefer not to use a service account? Deploy
-[`docs/apps-script/Code.gs`](docs/apps-script/Code.gs) as a Web App and set
-`SHEETS_MODE=apps-script` instead. Either way, **no Google credential ever
-reaches the browser**.
-
-### Sheet columns
-
-Column headers are matched by name (case, spacing and punctuation are ignored),
-so the Form's question titles can be worded naturally. Every column is optional
-except a name.
-
-| Column | Aliases accepted | Notes |
-| --- | --- | --- |
-| `Full Name` | `Name`, `Name of Person` | **Required** |
-| `Person ID` | `Member ID`, `Unique ID` | Generated and written back if absent |
-| `Gender` | `Sex` | `male` / `female` / `other` / `unknown` |
-| `Date of Birth`, `Date of Death` | `DOB`, `DOD`, `Died` | ISO, `5 Jan 1952`, `05/01/1952`, serial numbers, or a year alone |
-| `Photograph` | `Photo`, `Photo URL`, `Picture` | Any `https://` image URL or Drive file id |
-| `Birthplace`, `Ancestral Village` | `Native Village`, `Hometown` | |
-| `Education`, `Profession` | `Occupation`, `Qualification` | |
-| `Family Background`, `Biography`, `Historical Information` | `Bio`, `About`, `History`, `Notes` | Long text is fine |
-| `Father's Name` / `Mother's Name` | `Father`, `Mother` | Resolved to an ID only when unambiguous |
-| `Father's Person ID` / `Mother's Person ID` | `Father ID` | Always preferred over names |
-| `Spouse Name` / `Spouse's Person ID` | `Husband`, `Wife`, `Partner` | Comma-separate several |
-| `Branch` | `Family Branch`, `Lineage` | Groups the directory and tree |
-| `Privacy Setting` | `Visibility`, `Who can see` | `public` / `family` / `private` |
-| `Consent to Publish` | `Consent` | Yes/No — required to publish a living person |
-| `Email`, `Mobile Number` | `Phone`, `Contact` | Never shown to visitors |
-| `Status` | `Verified`, `Review status` | `pending` / `verified` / `rejected` |
-| `Timestamp` | `Submitted at` | Written by Google Forms |
-
-An optional **`Relationships`** sheet adds explicit edges — useful for
-step-parents, adoptions and marriage dates:
-
-| Type | From Person ID | To Person ID | Role | Status | Start Date | End Date | Notes |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| `parent-child` | `FAM-000001` | `FAM-000003` | `father` | | | | |
-| `spouse` | `FAM-000005` | `FAM-000007` | | `married` | `1979-04-22` | | Second marriage |
-
-Details and rationale: **[docs/DATA-MODEL.md](docs/DATA-MODEL.md)**.
+| **History** | Long-form stories drawn from biographies and historical notes |
+| **Admin** | Verify/edit/merge, write-back, duplicate suggestions, validation issue list, storage status, live sync |
+| **Privacy** | `public` / `family` / `private` per record, a consent gate for living people, and unverified records held back |
 
 ## Privacy model
 
-Two independent gates, both applied on the server
-([`src/server/data/privacy.js`](src/server/data/privacy.js)):
+Two independent gates, enforced on the server
+([`src/server/data/privacy.js`](src/server/data/privacy.js)) before anything is
+serialised:
 
-1. **Record visibility** — `public` (everyone), `family` (needs the family access
-   code), `private` (administrators only).
-2. **Consent** — a *living* person without recorded consent is never published
-   to anonymous visitors, whatever the privacy column says. Family members still
-   see them, because they are the intended audience of the archive.
+1. **Record visibility** — `public` (everyone), `family` (needs the access code),
+   `private` (administrators only).
+2. **Consent** — a living person without recorded consent is never published to
+   anonymous visitors, whatever the visibility column says.
 
-Unverified (`pending`) submissions are never published publicly, and rejected
-records disappear from every non-admin view. Contact details are sent only to
-family and admin sessions. Visitors receive **year-only** birth dates for living
-people.
-
-More detail, including what each tier receives: **[docs/PRIVACY.md](docs/PRIVACY.md)**.
+Unverified records are not published publicly, and contact details go only to
+family and admin sessions. Visitors get year-only birth dates for living people.
+Details: **[docs/PRIVACY.md](docs/PRIVACY.md)**.
 
 ## Authentication
 
-* **Administrators** sign in with `ADMIN_PASSWORD` (or a scrypt `ADMIN_PASSWORD_HASH`,
-  generated with `npm run hash-password -- "passphrase"`).
-* **Family members** unlock family-only records with `FAMILY_ACCESS_CODE`.
-* Sessions are HMAC-signed, `HttpOnly`, `SameSite=Strict` cookies with an expiry;
-  nothing sensitive is stored client-side.
-* Every admin mutation requires an `X-CSRF-Token` header matching the signed session.
-* Sign-in attempts are rate limited per IP (8 attempts / 15 minutes).
+* **Family members** unlock editing with `FAMILY_ACCESS_CODE`.
+* **Administrators** sign in with `ADMIN_PASSWORD` (or a scrypt
+  `ADMIN_PASSWORD_HASH` from `npm run hash-password -- "passphrase"`).
+* Sessions are HMAC-signed `HttpOnly`, `SameSite=Strict` cookies with an expiry.
+* Every write requires an `X-CSRF-Token` header matching the signed session.
+* Sign-in attempts are limited to 8 per 15 minutes per IP; contributions to 30
+  per hour per IP.
 
 ## API
 
 | Method | Path | Access | Purpose |
 | --- | --- | --- | --- |
-| `GET` | `/healthz` | public | Liveness |
-| `GET` | `/api/overview` | public | Home-page statistics, generations, branches |
-| `GET` | `/api/tree` | public | Nodes + typed edges for the current tier |
+| `GET` | `/healthz` | public | Liveness and storage mode |
+| `GET` | `/api/overview` | public | Home statistics, generations, branches |
+| `GET` | `/api/tree` | public | Nodes + typed edges for the viewer's tier |
 | `GET` | `/api/members?q=&branch=&generation=&sort=&page=` | public | Directory |
-| `GET` | `/api/person/:personId` | public | Profile + relatives + ancestry |
+| `GET` | `/api/person/:personId` | public | Profile, relatives, ancestry |
 | `GET` | `/api/history` | public | Stories |
-| `GET` | `/api/revision` | public | Lightweight "has the sheet changed?" probe |
-| `GET` | `/api/auth/session` | public | Current tier + CSRF token |
-| `POST` | `/api/auth/family` | public | Unlock family tier |
-| `POST` | `/api/auth/admin` | public | Admin sign-in |
-| `POST` | `/api/auth/logout` | any | Clear the session |
-| `GET` | `/api/admin/overview` | admin | All records, issues, duplicate candidates |
-| `POST` | `/api/admin/sync` | admin | Force a re-read of the sheet |
-| `PATCH` | `/api/admin/person/:id` | admin | Update fields (write-back) |
-| `POST` | `/api/admin/person/:id/verify` | admin | Set `verified` / `pending` / `rejected` |
-| `POST` | `/api/admin/merge` | admin | Merge a duplicate into a survivor |
-| `POST` | `/api/admin/assign-ids` | admin | Write derived Person IDs back to the sheet |
+| `GET` | `/api/revision` | public | "Has anything changed?" probe |
+| `GET` | `/api/auth/session` | public | Tier, CSRF token, capabilities |
+| `POST` | `/api/auth/family` · `/api/auth/admin` · `/api/auth/logout` | public / any | Sessions |
+| `GET` | `/api/contribute/capabilities` | public | Whether this viewer may edit |
+| `POST` | `/api/contribute` | family | Create or update a record |
+| `GET` | `/api/admin/overview` | admin | All records, issues, duplicates |
+| `POST` | `/api/admin/sync` | admin | Force a re-read |
+| `PATCH` | `/api/admin/person/:id` | admin | Update fields |
+| `POST` | `/api/admin/person/:id/verify` | admin | verified / pending / rejected |
+| `POST` | `/api/admin/merge` | admin | Merge a duplicate |
+| `POST` | `/api/admin/assign-ids` | admin | Write derived IDs back |
 
 Errors are always JSON: `{ "error": { "code": "...", "message": "...", "details": ... } }`.
 
@@ -167,78 +161,75 @@ Errors are always JSON: `{ "error": { "code": "...", "message": "...", "details"
 
 ```bash
 npm run dev     # restart on change
-npm test        # 90 tests: units, HTTP integration, and jsdom client rendering
+npm test        # 115 tests: units, HTTP integration, storage, and jsdom rendering
 npm run check   # syntax check the server entry point
 ```
 
-Tests run against a temporary emulator store, so `data/emulator.json` is never
-modified. `tests/client.test.js` boots the real ES modules inside jsdom against
-the real API and renders every page, which catches runtime errors a syntax check
-misses.
+Tests never touch your data file: each suite uses a temporary store.
+`tests/client.test.js` boots the real ES modules inside jsdom against the real
+API and drives the update page end to end (unlock → pick a person → change a
+field → save → verify the stored value).
 
 ```
 src/server/
   config.js            env loading + validation (fails fast, explains why)
   app.js  server.js    Express app factory and bootstrap
-  middleware.js        security headers, sessions, error translation
+  middleware.js        security headers, sessions, CSRF, error translation
   auth/                scrypt passwords, signed cookies
   data/
-    adapters/          service-account · apps-script · emulator
+    adapters/          local file · service-account · apps-script
+    schema.js          canonical columns used for the local store
     normalize.js       header aliases, dates, booleans, URLs
     graph.js           relationships, generations, named relatives
     dedupe.js          duplicate merging and suggestions
     validate.js        integrity checks surfaced to admins
     privacy.js         visibility + consent gates, field projection
-    repository.js      snapshot cache, queries, write-back mutations
-  routes/              public · auth · admin
+    repository.js      snapshot cache, queries, contributions, admin writes
+  routes/              public · auth · contribute · admin
 web/
-  css/styles.css       design system
-  js/pages/            home · tree · members · person · history · add · admin
+  js/pages/            home · tree · members · person · history · update · admin
   js/tree/             layout engine + interactive canvas
-tests/                 unit, integration and client rendering tests
-docs/                  architecture, data model, Google setup, privacy
+tests/                 unit, integration, storage and client rendering tests
+docs/                  architecture, data model, Google setup, privacy, update guide
 ```
 
 ## Deployment
 
-Any host that can run Node 20+ works (a small VM, Fly.io, Railway, Render, a
-VPS behind nginx…).
+Any host that runs Node 20+ (a small VM, Fly.io, Railway, Render, a VPS behind
+nginx…).
 
 ```bash
 NODE_ENV=production
-SHEETS_MODE=service-account
-SPREADSHEET_ID=...
-GOOGLE_APPLICATION_CREDENTIALS=/etc/family-tree/service-account.json
+SHEETS_MODE=local                 # or service-account
+LOCAL_DATA_FILE=/var/lib/family-tree/family.json   # persistent volume
 SESSION_SECRET=<48 random bytes>
 ADMIN_PASSWORD_HASH=scrypt$...
 FAMILY_ACCESS_CODE=...
-SECURE_COOKIES=true          # serve over HTTPS
+SECURE_COOKIES=true               # serve over HTTPS
 ```
 
-`npm start` refuses to boot in production when:
+`npm start` refuses to boot in production without `SESSION_SECRET`, an admin
+password, and `SECURE_COOKIES=true`.
 
-* `SHEETS_MODE=emulator` (sample data must not go live),
-* `SESSION_SECRET` is missing,
-* no admin password is configured,
-* `SECURE_COOKIES` is off (cookies would cross plain HTTP).
-
-Put it behind HTTPS (the platform or nginx), keep the service-account key
-outside the repository, and make sure the Google Sheet is shared only with that
-service account.
+If you use local storage, mount `LOCAL_DATA_FILE` on a persistent volume and
+back it up — a container redeploy otherwise starts from an empty archive.
 
 ## Limits worth knowing
 
-* **Read-only by default.** Admin editing requires `SHEETS_WRITE_BACK=true` and
-  Editor access; without it the dashboard explains what is missing instead of
-  failing silently.
-* **One snapshot per process.** The cache is in-memory with a TTL; with several
-  instances each keeps its own copy. That is fine at family scale.
+* **The archive is only as private as the access code.** Anyone with the family
+  code can edit any record they can see. That is the intended trade-off
+  (relatives correcting each other's details); administrators can review and
+  revert anything, and `CONTRIBUTIONS_AUTO_VERIFY=false` restores review.
+* **One snapshot per process.** The cache is in-memory with a TTL; several
+  instances each keep their own copy. Fine at family scale.
 * **Name matching is deliberately conservative.** Two people with the same name
   are never merged automatically; the admin dashboard suggests them instead.
-* **Emulator data is not production data.** It exists so the app can be run and
-  tested without a Google account, and it refuses to load in production.
-* **Photos are URLs.** Uploaded Form photos arrive as Drive links; the app renders
-  them directly and falls back to an initials monogram when an image fails.
+* **Photos are URLs.** The update page accepts an `https://` link. Uploading
+  files is not built in; host the image somewhere public (or a shared Drive
+  folder) and paste the link.
+* **No history UI for edits.** The record's previous values are gone once saved
+  (in Google Sheets mode the sheet's version history has them). Take periodic
+  backups.
 
 ## Licence
 

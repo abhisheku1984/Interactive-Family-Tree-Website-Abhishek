@@ -17,9 +17,11 @@ import crypto from 'node:crypto';
 import { config } from '../config.js';
 import { logger } from '../lib/logger.js';
 import { AppError, notFound, upstream } from '../lib/errors.js';
-import { derivePersonId } from '../lib/ids.js';
+import { derivePersonId, hashString } from '../lib/ids.js';
+import { parseSheetDate } from '../lib/dates.js';
+import { parseBool, parseGender, parseVisibility } from '../lib/flags.js';
 import { clean } from '../lib/text.js';
-import { createEmulatorAdapter } from './adapters/emulator.js';
+import { createLocalStoreAdapter } from './adapters/localStore.js';
 import { createServiceAccountAdapter } from './adapters/serviceAccount.js';
 import { createAppsScriptAdapter } from './adapters/appsScript.js';
 import { normalizePeople, normalizeRelationships } from './normalize.js';
@@ -67,8 +69,8 @@ export function createRepository({ cfg = config, adapter } = {}) {
 
   function createAdapter(c) {
     switch (c.sheets.mode) {
-      case 'emulator':
-        return createEmulatorAdapter({ file: c.sheets.emulatorFile });
+      case 'local':
+        return createLocalStoreAdapter({ file: c.sheets.localFile });
       case 'service-account':
         return createServiceAccountAdapter({
           credentialsPath: c.sheets.credentialsPath,
@@ -158,7 +160,7 @@ export function createRepository({ cfg = config, adapter } = {}) {
         fetchedAt: raw.meta?.fetchedAt || new Date().toISOString(),
         revision,
         mode: sheetAdapter.mode,
-        isSampleData: sheetAdapter.mode === 'emulator',
+        isLocalStore: sheetAdapter.mode === 'local',
         writeBack: Boolean(sheetAdapter.capabilities?.writeBack),
         peopleSheetName: cfg.sheets.peopleSheet,
       },
@@ -698,6 +700,302 @@ export function createRepository({ cfg = config, adapter } = {}) {
     return { assigned: cells.length, ids: cells.map((c) => c.value) };
   }
 
+
+  // ---- contributions -------------------------------------------------------
+
+  /**
+   * Fields a family member may submit through the website. Identity (Person ID)
+   * and verification status are deliberately excluded: those are the
+   * administrator's decisions, not the contributor's.
+   */
+  const CONTRIBUTABLE_FIELDS = new Set([
+    'fullName', 'nickname', 'gender', 'photoUrl', 'dateOfBirth', 'dateOfDeath', 'isDeceased',
+    'birthplace', 'education', 'profession', 'familyBackground', 'ancestralVillage', 'biography',
+    'historicalNotes', 'fatherId', 'motherId', 'spouseIds', 'familyBranchId', 'visibility',
+    'consentGiven', 'email', 'phone',
+  ]);
+
+  const CONTRIBUTION_MAX_LENGTH = {
+    fullName: 120,
+    nickname: 80,
+    birthplace: 120,
+    ancestralVillage: 120,
+    education: 200,
+    profession: 120,
+    familyBackground: 2000,
+    biography: 4000,
+    historicalNotes: 4000,
+    photoUrl: 500,
+    email: 160,
+    phone: 40,
+    familyBranchId: 80,
+  };
+
+  const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+  const PHONE_PATTERN = /^[+()\d][\d\s().-]{4,39}$/;
+
+  function contributionError(message, details) {
+    return new AppError(400, 'invalid_contribution', message, details);
+  }
+
+  /**
+   * Validate and normalise one submitted field.
+   * @returns {{ value?: string, error?: string }}
+   */
+  function coerceContribution(field, raw, snapshot, { personId = null } = {}) {
+    if (field === 'gender') {
+      const value = parseGender(raw);
+      if (!value) return { error: 'Gender must be male, female, other or unknown.' };
+      return { value };
+    }
+
+    if (field === 'visibility') {
+      if (String(raw).trim() === '') return { value: '' };
+      const value = parseVisibility(raw, '');
+      if (!value) return { error: 'Privacy must be public, family or private.' };
+      return { value };
+    }
+
+    if (field === 'consentGiven' || field === 'isDeceased') {
+      const value = parseBool(raw);
+      if (value === undefined) return { error: `"${field}" must be yes or no.` };
+      return { value: value ? 'Yes' : 'No' };
+    }
+
+    if (field === 'dateOfBirth' || field === 'dateOfDeath') {
+      const parsed = parseSheetDate(raw);
+      if (raw !== null && String(raw).trim() !== '' && !parsed.value) {
+        return { error: 'That date could not be understood. Use a year (1948) or a full date (1948-05-12).' };
+      }
+      if (!parsed.value) return { value: '' };
+      if (parsed.precision === 'year') return { value: parsed.value.slice(0, 4) };
+      return { value: parsed.circa ? `c. ${parsed.value}` : parsed.value };
+    }
+
+    if (field === 'fatherId' || field === 'motherId') {
+      const id = clean(raw).toUpperCase();
+      if (!id) return { value: '' };
+      if (personId && id === personId) return { error: 'A person cannot be their own parent.' };
+      if (!snapshot.graph.people.has(id)) {
+        return { error: `No family member with the ID "${id}". Pick a person from the list instead of typing a new ID.` };
+      }
+      return { value: id };
+    }
+
+    if (field === 'spouseIds') {
+      const ids = Array.isArray(raw) ? raw : String(raw).split(',');
+      const clean_ = [];
+      for (const candidate of ids) {
+        const id = clean(candidate).toUpperCase();
+        if (!id) continue;
+        if (personId && id === personId) return { error: 'A person cannot be their own spouse.' };
+        if (!snapshot.graph.people.has(id)) {
+          return { error: `No family member with the ID "${id}". Pick a person from the list instead of typing a new ID.` };
+        }
+        if (!clean_.includes(id)) clean_.push(id);
+      }
+      return { value: clean_.join(', ') };
+    }
+
+    if (field === 'photoUrl') {
+      const url = clean(raw);
+      if (!url) return { value: '' };
+      if (!/^https:\/\//i.test(url)) return { error: 'Photographs must be a https:// link.' };
+      if (url.length > CONTRIBUTION_MAX_LENGTH.photoUrl) return { error: 'That photo link is too long.' };
+      return { value: url };
+    }
+
+    if (field === 'email') {
+      const value = clean(raw);
+      if (!value) return { value: '' };
+      if (!EMAIL_PATTERN.test(value)) return { error: 'That email address does not look valid.' };
+      return { value };
+    }
+
+    if (field === 'phone') {
+      const value = clean(raw);
+      if (!value) return { value: '' };
+      if (!PHONE_PATTERN.test(value)) return { error: 'That phone number does not look valid.' };
+      return { value };
+    }
+
+    // Plain text fields: collapse newlines in short fields, keep them in long ones.
+    const limits = CONTRIBUTION_MAX_LENGTH[field] || 400;
+    let value = clean(raw).replace(/\r\n/g, '\n');
+    if (field === 'fullName' || field === 'nickname' || field === 'profession' || field === 'education') {
+      value = value.replace(/\s+/g, ' ');
+    }
+    if (value.length > limits) return { error: `That is too long (limit ${limits} characters).` };
+    return { value };
+  }
+
+  /** Turn validated field values into sheet cells. */
+  function contributionCells(snapshot, values) {
+    const fieldIndex = snapshot.fields.people;
+    const cells = [];
+    const skipped = [];
+    for (const [field, value] of Object.entries(values)) {
+      const columnIndex = fieldIndex.get(field);
+      if (columnIndex === undefined) {
+        // The sheet does not have a column for this field yet.
+        skipped.push(field);
+        continue;
+      }
+      cells.push({ field, columnIndex, value });
+    }
+    return { cells, skipped };
+  }
+
+  /**
+   * Apply a contribution from a family member: either update an existing
+   * person, or create one. Returns the resulting person ID so the caller can
+   * send the contributor straight to the updated record.
+   */
+  async function contribute({ personId = null, fields = {}, kind = null } = {}) {
+    if (!fields || typeof fields !== 'object' || Array.isArray(fields)) {
+      throw contributionError('Send { fields: { ... } }.');
+    }
+
+    const snapshot = await getSnapshot();
+    requireWriteBack(snapshot);
+
+    const mode = kind || (personId ? 'update' : 'create');
+    if (!['update', 'create'].includes(mode)) {
+      throw contributionError('kind must be "update" or "create".');
+    }
+
+    // Reject anything that is not a contributor's business, loudly.
+    const rejected = [];
+    const toApply = {};
+    for (const [field, raw] of Object.entries(fields)) {
+      if (!CONTRIBUTABLE_FIELDS.has(field)) {
+        rejected.push(field);
+        continue;
+      }
+      const targetId = mode === 'update' ? clean(personId).toUpperCase() : null;
+      const { value, error } = coerceContribution(field, raw, snapshot, { personId: targetId });
+      if (error) throw contributionError(error, { field });
+      toApply[field] = value;
+    }
+    if (rejected.length) {
+      throw contributionError(
+        `These fields cannot be edited from the website: ${rejected.join(', ')}. An administrator can change them.`,
+        { fields: rejected },
+      );
+    }
+
+    const now = new Date().toISOString();
+
+    if (mode === 'update') {
+      const record = requireRecord(snapshot, personId);
+      const { cells, skipped } = contributionCells(snapshot, toApply);
+
+      // Stamp the edit time when the table has a column for it.
+      const updatedAtIndex = snapshot.fields.people.get('updatedAt');
+      if (updatedAtIndex !== undefined) cells.push({ field: 'updatedAt', columnIndex: updatedAtIndex, value: now });
+
+      // Optionally send the record back for verification.
+      if (!config.contributions.autoVerify) {
+        const statusIndex = snapshot.fields.people.get('status');
+        if (statusIndex !== undefined) cells.push({ field: 'status', columnIndex: statusIndex, value: 'Pending' });
+      }
+
+      // A field with no matching column would otherwise be dropped silently,
+      // which looks like a successful save to the contributor.
+      const applied = cells.filter((cell) => cell.field !== 'updatedAt' && cell.field !== 'status');
+      if (!applied.length) {
+        throw new AppError(
+          400,
+          'no_matching_columns',
+          skipped.length
+            ? `Nothing could be saved: this archive has no column for ${skipped.join(', ')}. Ask an administrator to add the column(s).`
+            : 'There was nothing to save.',
+          { skipped },
+        );
+      }
+
+      const rows = record.mergedRows?.length ? record.mergedRows : [record.rowNumber];
+      const writes = [];
+      for (const rowNumber of rows) {
+        for (const cell of cells) writes.push({ rowNumber, columnIndex: cell.columnIndex, value: cell.value });
+      }
+
+      await sheetAdapter.updateCells(cfg.sheets.peopleSheet, writes);
+      invalidate();
+      logger.info('Family member updated a record', {
+        personId: record.personId,
+        fields: cells.map((cell) => cell.field),
+        rows,
+      });
+
+      return {
+        ok: true,
+        kind: 'update',
+        personId: record.personId,
+        fields: cells.map((cell) => cell.field).filter((field) => field !== 'updatedAt'),
+        skipped,
+        verification: config.contributions.autoVerify ? 'published' : 'pending',
+      };
+    }
+
+    // ---- create ------------------------------------------------------------
+    const fullName = clean(toApply.fullName);
+    if (!fullName) {
+      throw contributionError('A full name is required to add a new family member.', { field: 'fullName' });
+    }
+
+    const defaults = {
+      visibility: toApply.visibility || 'family',
+      consentGiven: toApply.consentGiven ?? 'No',
+      status: config.contributions.autoVerify ? 'Verified' : 'Pending',
+    };
+
+    const values = {
+      ...toApply,
+      fullName,
+      gender: toApply.gender || 'unknown',
+      visibility: defaults.visibility,
+      consentGiven: defaults.consentGiven,
+      status: defaults.status,
+      submittedAt: now,
+      updatedAt: now,
+    };
+
+    // A stable identity: same name + birth + parents always derives the same ID.
+    let newId = derivePersonId(
+      {
+        fullName,
+        dateOfBirth: toApply.dateOfBirth || '',
+        fatherId: toApply.fatherId || '',
+        motherId: toApply.motherId || '',
+      },
+      `web-${now}`,
+    );
+    if (snapshot.graph.people.has(newId)) {
+      // Extremely unlikely; a different person can still be distinct.
+      newId = `FAM-${hashString(`${newId}|${now}|${Math.random()}`, 6)}`;
+    }
+
+    const { cells, skipped } = contributionCells(snapshot, { ...values, personId: newId });
+    const headerWidth = snapshot.headers.length;
+    const cellsArray = new Array(headerWidth).fill('');
+    for (const cell of cells) cellsArray[cell.columnIndex] = cell.value;
+
+    await sheetAdapter.appendRows(cfg.sheets.peopleSheet, [cellsArray]);
+    invalidate();
+    logger.info('Family member added a person', { personId: newId, visibility: defaults.visibility });
+
+    return {
+      ok: true,
+      kind: 'create',
+      personId: newId,
+      fields: Object.keys(values).filter((field) => field !== 'personId'),
+      skipped,
+      visibility: defaults.visibility,
+      verification: config.contributions.autoVerify ? 'published' : 'pending',
+    };
+  }
+
   function invalidate() {
     cached = null;
   }
@@ -718,6 +1016,7 @@ export function createRepository({ cfg = config, adapter } = {}) {
     verifyPerson,
     mergePeople,
     assignMissingIds,
+    contribute,
     fieldLabels: FIELD_TO_HEADER_LABEL,
   };
 }

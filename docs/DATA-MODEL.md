@@ -17,9 +17,34 @@ Consequences, all intentional:
 | Two different people share a name | Different DOB/parents → different IDs → never merged |
 | Only a name is known (no DOB, no parents) | Row number is mixed into the hash, so the records stay distinct and are reported as possible duplicates |
 | Someone corrects a date of birth | The derived ID changes; the admin dashboard's "assign IDs" action writes IDs back so identity stops drifting |
+| A person is added through the website | An ID is derived from name + birth + parents and stored on the row immediately, so it never drifts afterwards |
 
 Administrators should run **Assign missing IDs** once after importing a batch of
 Form responses. From then on the sheet, not the hash, is the source of truth.
+
+## Where records come from
+
+Two sources write the same table:
+
+* **The website's Update info page** (`POST /api/contribute`) — the normal path.
+  Needs the family access code.
+* **A Google Form** — optional; each response is a new row in the sheet.
+
+Records added on the website default to **family-only visibility** and
+**consent: no**, so nothing becomes public by accident. With the default
+`CONTRIBUTIONS_AUTO_VERIFY=true` they are immediately usable; set it to `false`
+and they are written as `Status: Pending` for an administrator to approve.
+
+The canonical column list used for local storage lives in
+`src/server/data/schema.js` (Timestamp, Full Name, Nickname, Gender, Date of
+Birth, Date of Death, Photograph, Birthplace, Ancestral Village, Education,
+Profession, Family Background, Biography, Historical Information, Father's
+Person ID, Mother's Person ID, Spouse's Person ID, Branch, Person ID, Privacy
+Setting, Consent to Publish, Email, Mobile Number, Status, Last Updated).
+
+A Google Sheet only needs the columns you care about — but a field with no
+column cannot be saved from the website, and the API says so
+(`no_matching_columns`) rather than dropping the value.
 
 ## The `People` sheet
 

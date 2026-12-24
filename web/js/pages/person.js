@@ -81,6 +81,17 @@ export async function renderPerson({ main, params }) {
       'div',
       { class: 'profile-hero__actions' },
       h('a', { class: 'btn btn--ghost btn--small', href: `/tree?focus=${encodeURIComponent(person.personId)}` }, icon('tree', { size: 15 }), 'Show in tree'),
+      // Editing is offered to anyone who can already see the record; the update
+      // page asks for the family access code if it is missing.
+      h(
+        'a',
+        {
+          class: 'btn btn--ghost btn--small',
+          href: `/update?person=${encodeURIComponent(person.personId)}`,
+        },
+        icon('edit', { size: 15 }),
+        'Update details',
+      ),
       h(
         'button',
         {

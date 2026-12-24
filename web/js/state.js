@@ -52,23 +52,23 @@ export function applySession(payload) {
 export function rememberMeta(meta) {
   if (!meta) return;
   state.meta = meta;
-  const banner = document.getElementById('sample-banner');
-  if (!banner) return;
-
-  if (meta.isSampleData) {
-    banner.hidden = false;
-    banner.textContent = '';
-    const wrap = document.createElement('div');
-    wrap.className = 'container';
-    const strong = document.createElement('strong');
-    strong.textContent = 'Sample data.';
-    const span = document.createElement('span');
-    span.textContent =
-      'This deployment is running the development emulator, not your Google Sheet. Set SHEETS_MODE=service-account and SPREADSHEET_ID to load real records.';
-    wrap.append(strong, span);
-    banner.append(wrap);
-  } else {
-    banner.hidden = true;
+  const banner = document.getElementById('storage-note');
+  if (banner) {
+    if (meta.isLocalStore) {
+      banner.hidden = false;
+      banner.textContent = '';
+      const wrap = document.createElement('div');
+      wrap.className = 'container';
+      const strong = document.createElement('strong');
+      strong.textContent = 'Family archive.';
+      const span = document.createElement('span');
+      span.textContent =
+        'Records are kept on this server and updated from the site — anyone with the family access code can correct or add details.';
+      wrap.append(strong, span);
+      banner.append(wrap);
+    } else {
+      banner.hidden = true;
+    }
   }
 
   if (meta.site?.name) {
