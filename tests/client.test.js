@@ -172,6 +172,7 @@ test('the tree page draws cards and connectors', async () => {
   assert.equal(nodes.length, 5);
   assert.ok(document.querySelectorAll('.tree-links path').length > 0, 'connectors should be drawn');
   assert.ok(![...nodes].some((node) => node.textContent.includes('Private Cousin')), 'private record must not be drawn');
+  assert.ok([...nodes].every((node) => node.textContent.includes('Sri ')), 'every box carries the honorific, while the sheet keeps the plain name');
 });
 
 test('the members page lists people and supports search', async () => {
