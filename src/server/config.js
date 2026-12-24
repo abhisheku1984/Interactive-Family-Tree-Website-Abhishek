@@ -169,6 +169,17 @@ export const config = Object.freeze({
     autoBackup: readBool('GITHUB_AUTO_BACKUP', false),
   }),
 
+  // Photos and a video on the overview page, uploaded from the admin screen.
+  // The bytes live on this server's disk, next to the archive.
+  media: Object.freeze({
+    enabled: readBool('MEDIA_ENABLED', true),
+    dir: path.resolve(ROOT_DIR, read('MEDIA_DIR', './data/media')),
+    maxBytes: Math.max(1024, readInt('MEDIA_MAX_KB', 8192)) * 1024,
+    maxItems: Math.max(1, readInt('MEDIA_MAX_ITEMS', 60)),
+    // A browser sends base64, which is a third larger than the file itself.
+    bodyLimit: `${Math.ceil((Math.max(1024, readInt('MEDIA_MAX_KB', 8192)) * 1024 * 1.4) / 1024 / 1024)}mb`,
+  }),
+
   security: Object.freeze({
     // Nothing may frame the site by default (clickjacking defence). Hosted
     // preview panes opt in via FRAME_ANCESTORS; production must stay 'self'.

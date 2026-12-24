@@ -137,6 +137,7 @@ export const api = {
   loginAdmin: (password) => request('/api/auth/admin', { method: 'POST', body: { password } }),
   logout: () => request('/api/auth/logout', { method: 'POST' }),
   overview: () => request('/api/overview'),
+  media: () => request('/api/media'),
   tree: (params) => request(`/api/tree${qs(params)}`),
   members: (params) => request(`/api/members${qs(params)}`),
   person: (personId) => request(`/api/person/${encodeURIComponent(personId)}`),
@@ -157,6 +158,9 @@ export const api = {
   },
 
   adminImport: (archive) => request('/api/admin/import', { method: 'POST', body: { archive } }),
+
+  adminAddMedia: (payload) => request('/api/admin/media', { method: 'POST', body: payload }),
+  adminRemoveMedia: (id) => request(`/api/admin/media/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
   adminBackupStatus: () => request('/api/admin/backup/status'),
   adminBackupGithub: () => request('/api/admin/backup/github', { method: 'POST' }),

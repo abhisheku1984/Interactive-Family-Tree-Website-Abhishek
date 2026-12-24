@@ -72,6 +72,13 @@ ephemeral: every deploy, restart or idle wake-up starts with an empty
   `/opt/render/project/src/data` survives deploys, then restore your backup once
   with `npm run restore -- <file>`.
 
+**Photos are on the same disk.** Anything added through **Admin → Media** lands
+in `data/media/`, so it is wiped by the same deploy that empties the archive. A
+Google Sheet keeps the people, but it cannot hold a photograph: the gallery needs
+a disk. If the family album matters on Render, that is the argument for the paid
+disk — otherwise add the photos again after a deploy, and keep a copy with
+`npm run backup` (it copies `data/media/` into `backups/media-<date>/`).
+
 Other Node hosts (Fly.io, Railway, a small VPS) work the same way: run
 `npm start`, keep `data/` on a volume, set the same environment variables, and
 load the records once through **Admin → Setup → Import an archive** (or with
@@ -90,13 +97,17 @@ It will never hold records.
 
 ## Keeping the records safe, whichever host you pick
 
-The archive is one file, or one spreadsheet:
+The archive is one file, or one spreadsheet — plus, if the overview page has a
+gallery, a folder of photographs beside it:
 
 ```
-npm run backup                 # dated copy in backups/
+npm run backup                 # dated copy in backups/, photos included
 npm run backup -- --to ~/Drive # somewhere that outlives the server
 npm run restore -- <file>      # put a copy back, refusing anything unreadable
 ```
+
+Without a terminal, the same two moves are in the website: **Admin → Setup →
+Import an archive** for the records, and **Admin → Media** to add photos again.
 
 A host that loses its disk is the normal case, not the exception — plan for it
 rather than trusting the platform.

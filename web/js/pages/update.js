@@ -338,6 +338,10 @@ export async function renderUpdate({ main, search }) {
     // Instead of sending the family away to create her first, the picker can
     // add her here, and she is chosen for this person straight away.
     const addParentPanel = h('div', { class: 'parent-add', hidden: true });
+    // Filled in further down, once the spouse picker exists: the two steps share
+    // one set of spouses, this is only where the first picker is drawn.
+    const spouseStepSlot = h('div', { class: 'stack', style: { gap: '8px' } });
+    const addSpousePanel = h('div', { class: 'parent-add', hidden: true });
 
     /** Rebuild both parent pickers after a record is created. */
     function refreshParentOptions() {
@@ -508,9 +512,12 @@ export async function renderUpdate({ main, search }) {
         return;
       }
       const eldest = Boolean(eldestChoice.querySelector('input')?.checked);
-      if (isNew && !father && !mother && !eldest) {
+      // A spouse is an answer too: someone marrying into the family usually has
+      // no parents in this archive, and being married to a known relative is
+      // enough to place them in the tree.
+      if (isNew && !father && !mother && !eldest && !spouses.size) {
         parentsError.textContent =
-          'Choose at least one parent from the archive, or tick that this is the eldest known ancestor.';
+          'Choose at least one parent from the archive, a spouse, or tick that this is the eldest known ancestor.';
         return;
       }
       showStep(2);
@@ -532,7 +539,7 @@ export async function renderUpdate({ main, search }) {
       'div',
       { class: 'card card--raised' },
       formSection({
-        title: isNew ? 'Step 1 of 2 \u00b7 Who are this person\u2019s parents?' : 'Step 1 of 2 \u00b7 Confirm the parents',
+        title: isNew ? 'Step 1 of 2 \u00b7 Who are this person\u2019s parents and spouse?' : 'Step 1 of 2 \u00b7 Confirm the parents and spouse',
         description: isNew
           ? 'Pick the parents from the archive first. That is what places the new person in the right branch of the tree; the rest of the details come next.'
           : 'These are the links the tree uses to place this record. Correct them here, then continue to the details.',
@@ -542,6 +549,13 @@ export async function renderUpdate({ main, search }) {
           field({ label: 'Mother', control: motherSelect }),
           h('div', { class: 'parent-add__link' }, addParentLink('mother')),
           addParentPanel,
+          field({
+            label: 'Spouse',
+            wide: true,
+            control: spouseStepSlot,
+            hint: 'Optional. A husband or wife who is already in the archive, or add one by name below.',
+          }),
+          addSpousePanel,
           field({ label: 'Or', wide: true, control: eldestChoice }),
           parentsError,
           h(
@@ -619,6 +633,143 @@ export async function renderUpdate({ main, search }) {
       icon('plus', { size: 14 }),
       'Add',
     );
+
+    /** A fresh list of everyone except the person being edited. */
+    function spouseOptions() {
+      return directory
+        .filter((candidate) => candidate.personId !== person?.personId)
+        .map(personOption);
+    }
+
+    /**
+     * The picker in step 1. It feeds the same set as the one in step 2, so a
+     * spouse chosen here shows up in the Relationships card and is saved with
+     * the record — including when the record itself is still being created.
+     */
+    const spouseStepSelect = selectInput({
+      name: '__spouseStep1',
+      placeholder: 'Not recorded',
+      options: spouseOptions(),
+    });
+    const spouseStepAdd = h(
+      'button',
+      {
+        class: 'btn btn--ghost btn--small',
+        type: 'button',
+        onclick: () => {
+          if (!spouseStepSelect.value) return;
+          spouses.add(spouseStepSelect.value);
+          spouseStepSelect.value = '';
+          paintChips();
+        },
+      },
+      'Use this person',
+    );
+
+    function openAddSpouse() {
+      // A wife for a man, a husband for a woman; asked outright when unknown.
+      const known = person?.gender === 'male' ? 'female' : person?.gender === 'female' ? 'male' : '';
+      const nameInput = textInput({ name: 'newSpouseName', placeholder: known === 'male' ? 'e.g. Ramdev Upadhyay' : 'e.g. Sita Devi', maxLength: 120 });
+      const genderChoice = radioGroup({
+        name: 'newSpouseGender',
+        value: known || 'female',
+        options: [
+          { value: 'female', label: 'Wife / female' },
+          { value: 'male', label: 'Husband / male' },
+        ],
+      });
+      const visibility = radioGroup({
+        name: 'newSpouseVisibility',
+        value: 'family',
+        options: [
+          { value: 'family', label: 'Family only', hint: 'Only people with the family code see this record.' },
+          { value: 'public', label: 'Everyone', hint: 'Shown to visitors on the tree and directory.' },
+        ],
+      });
+      const error = h('p', { class: 'field-error', role: 'alert' });
+      const save = h('button', { class: 'btn btn--gold btn--small', type: 'button' }, icon('plus', { size: 14 }), 'Add and link');
+      const cancel = h('button', { class: 'btn btn--ghost btn--small', type: 'button', onclick: () => { addSpousePanel.hidden = true; addSpousePanel.replaceChildren(); } }, 'Cancel');
+
+      save.addEventListener('click', async () => {
+        error.textContent = '';
+        const fullName = nameInput.value.trim();
+        if (fullName.length < 2) {
+          error.textContent = 'Please type their name first.';
+          nameInput.focus();
+          return;
+        }
+        const gender = genderChoice.querySelector('input:checked')?.value || 'female';
+        const fields = {
+          fullName,
+          gender,
+          visibility: visibility.querySelector('input:checked')?.value || 'family',
+          consentGiven: 'No',
+        };
+        // Editing an existing record: link the pair now. Creating one: the new
+        // person is linked when the form is submitted, because their ID does not
+        // exist yet.
+        if (!isNew && person?.personId) fields.spouseIds = [person.personId];
+
+        save.disabled = true;
+        try {
+          const result = await api.contribute({ kind: 'create', fields });
+          const created = {
+            personId: result.personId,
+            fullName,
+            gender,
+            visibility: fields.visibility,
+            dateOfBirthLabel: '',
+            yearBorn: null,
+          };
+          directory = [...directory, created].sort((a, b) => String(a.fullName).localeCompare(String(b.fullName)));
+          spouses.add(result.personId);
+          spouseStepSelect.replaceChildren(
+            h('option', { value: '' }, 'Not recorded'),
+            ...spouseOptions().map((option) => h('option', { value: option.value }, option.label)),
+          );
+          paintChips();
+          addSpousePanel.hidden = true;
+          addSpousePanel.replaceChildren();
+          toast(
+            isNew
+              ? `${displayName(created)} will be linked as the spouse when this record is saved.`
+              : `${displayName(created)} added and linked.`,
+            { type: 'success' },
+          );
+        } catch (error_) {
+          error.textContent = error_.message;
+          save.disabled = false;
+        }
+      });
+
+      addSpousePanel.replaceChildren(
+        h(
+          'div',
+          { class: 'stack' },
+          h('p', { class: 'small muted', style: { margin: 0 } }, 'Add a husband or wife who is not in the archive yet. They are created now and linked to this person.'),
+          field({ label: 'Name', control: nameInput }),
+          field({ label: 'Who are they?', wide: true, control: genderChoice }),
+          field({ label: 'Who can see this record', wide: true, control: visibility }),
+          error,
+          h('div', { class: 'toolbar' }, save, cancel),
+        ),
+      );
+      addSpousePanel.hidden = false;
+      nameInput.focus();
+    }
+
+    const addSpouseLink = h(
+      'button',
+      {
+        class: 'btn btn--ghost btn--small',
+        type: 'button',
+        onclick: openAddSpouse,
+      },
+      icon('plus', { size: 14 }),
+      'Not listed? Add the husband or wife',
+    );
+
+    spouseStepSlot.replaceChildren(h('div', { class: 'toolbar' }, spouseStepSelect, spouseStepAdd), addSpouseLink);
 
     const form = h(
       'form',

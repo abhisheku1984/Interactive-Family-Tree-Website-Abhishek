@@ -35,6 +35,7 @@ export async function renderAdmin({ main }) {
     { id: 'records', label: 'Records', count: data.records.length },
     { id: 'issues', label: 'Issues', count: data.issues.filter((issue) => issue.level !== 'info').length },
     { id: 'duplicates', label: 'Duplicates', count: data.duplicateCandidates.length },
+    { id: 'media', label: 'Media' },
     { id: 'setup', label: 'Setup' },
   ];
 
@@ -188,6 +189,7 @@ function panelFor(tab, data, reload) {
   if (tab === 'records') return recordsPanel(data, reload);
   if (tab === 'issues') return issuesPanel(data);
   if (tab === 'duplicates') return duplicatesPanel(data, reload);
+  if (tab === 'media') return mediaPanel(reload);
   if (tab === 'setup') return setupPanel(data, reload);
   return [];
 }
@@ -568,6 +570,153 @@ function duplicatesPanel(data, reload) {
       h('div', { class: 'toolbar' }, mergeButton),
     );
   });
+}
+
+/**
+ * The gallery an administrator curates for the overview page.
+ *
+ * Files are read in the browser and posted as base64, so there is no multipart
+ * dependency on the server. The list is refreshed from the API after every
+ * change, which is also how the page proves the upload really landed.
+ */
+function mediaPanel(reload) {
+  const listWrap = h('div', { class: 'stack', style: { gap: '10px' } }, h('span', { class: 'small muted' }, 'Loading the gallery…'));
+  const status = h('div', { class: 'small muted', role: 'status' }, '');
+  const uploadButton = h('button', { class: 'btn btn--gold btn--small', type: 'button', disabled: true }, icon('upload', { size: 15 }), 'Add to the gallery');
+  const fileInput = h('input', { type: 'file', accept: 'image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm', class: 'input', 'aria-label': 'Photo or video' });
+  const captionInput = h('input', { type: 'text', class: 'input', maxLength: 200, placeholder: 'e.g. The old house at Pasarma', 'aria-label': 'Caption' });
+  const yearInput = h('input', { type: 'text', class: 'input', maxLength: 20, placeholder: 'e.g. 1974', 'aria-label': 'Year', style: { maxWidth: '120px' } });
+  let chosen = null;
+
+  function readAsBase64(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('That file could not be read.'));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  fileInput.addEventListener('change', () => {
+    chosen = fileInput.files?.[0] || null;
+    uploadButton.disabled = !chosen;
+    status.textContent = chosen ? `${chosen.name} · ${(chosen.size / 1024 / 1024).toFixed(1)} MB` : '';
+  });
+
+  async function paintList() {
+    let payload;
+    try {
+      payload = await api.media();
+    } catch (error) {
+      listWrap.replaceChildren(h('span', { class: 'field-error' }, error.message));
+      return;
+    }
+    if (!payload.items.length) {
+      listWrap.replaceChildren(h('span', { class: 'small muted' }, 'Nothing in the gallery yet. The overview page shows nothing until you add a photo.'));
+      return;
+    }
+    listWrap.replaceChildren(
+      ...payload.items.map((item) =>
+        h(
+          'div',
+          { class: 'toolbar', style: { gap: '12px', alignItems: 'center', justifyContent: 'space-between' } },
+          h(
+            'div',
+            { style: { display: 'flex', gap: '12px', alignItems: 'center', minWidth: 0 } },
+            item.kind === 'video'
+              ? h('span', { class: 'person-chip' }, 'Video')
+              : h('img', { src: item.url, alt: '', width: '64', height: '48', style: { objectFit: 'cover', borderRadius: '6px' } }),
+            h(
+              'div',
+              { style: { minWidth: 0 } },
+              h('div', { style: { fontWeight: 600 } }, item.caption || '(no caption)'),
+              h('div', { class: 'tiny muted' }, [item.year, item.kind === 'video' ? 'video' : 'photo'].filter(Boolean).join(' · ')),
+            ),
+          ),
+          h(
+            'button',
+            {
+              class: 'btn btn--ghost btn--small',
+              type: 'button',
+              onclick: async (event) => {
+                const button = event.currentTarget;
+                const ok = await confirmDialog({
+                  title: 'Remove from the gallery?',
+                  message: 'The photo or video is deleted from this server. The family records are not touched.',
+                  confirmLabel: 'Remove',
+                  danger: true,
+                });
+                if (!ok) return;
+                button.disabled = true;
+                try {
+                  await api.adminRemoveMedia(item.id);
+                  toast('Removed from the gallery.', { type: 'success' });
+                  await paintList();
+                  await reload();
+                } catch (error) {
+                  toast(error.message, { type: 'error' });
+                  button.disabled = false;
+                }
+              },
+            },
+            'Remove',
+          ),
+        ),
+      ),
+    );
+  }
+
+  uploadButton.onclick = async () => {
+    if (!chosen) return;
+    uploadButton.disabled = true;
+    status.textContent = 'Uploading…';
+    try {
+      const data = await readAsBase64(chosen);
+      await api.adminAddMedia({
+        filename: chosen.name,
+        mimeType: chosen.type,
+        data,
+        caption: captionInput.value,
+        year: yearInput.value,
+      });
+      toast('Added to the gallery.', { type: 'success' });
+      chosen = null;
+      fileInput.value = '';
+      captionInput.value = '';
+      yearInput.value = '';
+      status.textContent = '';
+      await paintList();
+    } catch (error) {
+      status.textContent = '';
+      toast(error.message, { type: 'error', timeout: 9000 });
+      uploadButton.disabled = false;
+    }
+  };
+
+  paintList();
+
+  return [
+    h(
+      'div',
+      { class: 'card stack' },
+      h('h3', {}, 'Photos and a video for the overview page'),
+      h(
+        'p',
+        { class: 'small muted', style: { margin: 0 } },
+        'These appear on the home page under “From the family album”, for everyone who visits. JPG, PNG, WebP, GIF, MP4 or WebM. The files are stored on this server next to the archive — include them in your backups.',
+      ),
+      h('div', { class: 'field' }, h('label', {}, 'File'), fileInput),
+      h(
+        'div',
+        { class: 'field-row', style: { display: 'flex', gap: '12px', flexWrap: 'wrap' } },
+        h('div', { class: 'field', style: { flex: '1 1 260px' } }, h('label', {}, 'Caption'), captionInput),
+        h('div', { class: 'field' }, h('label', {}, 'Year'), yearInput),
+      ),
+      h('div', { class: 'toolbar' }, uploadButton),
+      status,
+    ),
+    h('div', { class: 'card stack' }, h('h3', {}, 'In the gallery'), listWrap),
+  ];
 }
 
 function setupPanel(data, reload) {

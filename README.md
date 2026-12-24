@@ -55,7 +55,7 @@ that a member of the family entered.
 | --- | --- |
 | **Who can use it** | Anyone with the family access code (and administrators). Visitors see a prompt explaining how to get the code. |
 | **Update an existing record** | Search the directory, pick the person, edit any field, save. Only the fields you actually change are written. |
-| **Add someone new** | A form with the same fields plus father/mother/spouse pickers. New records default to *family only* so nothing becomes public by accident. |
+| **Add someone new** | Two steps. Step 1 asks who the person's parents and spouse are — each with a picker **and** an “add them by name” link; step 2 is the details. New records default to *family only* so nothing becomes public by accident. |
 | **What it changes** | The stored record — immediately. No approval step by default, no import, no waiting for a sync. |
 | **What it cannot change** | Person IDs and verification status; those stay with administrators. |
 | **Guardrails** | Family code required, CSRF-checked, rate limited per IP, every field validated server-side (dates, emails, phone numbers, photo URLs, existing person IDs only), and a field with no matching column is reported loudly instead of silently dropped. |
@@ -67,6 +67,23 @@ picker, **Not listed? Add the mother** (or *Add the father*) asks for a name and
 who may see the record, creates the person, and selects them for the child in one
 step. If the other parent is already chosen the two are recorded as a couple, so
 the tree draws them side by side with a single line down to the children.
+
+### A husband or wife who is not in the list yet
+
+The same pattern works for marriages. **Step 1** now shows a **Spouse** picker
+next to the father and mother, and under it **Not listed? Add the husband or
+wife**. Type their name, say whether the record is family-only or public, and
+press **Add and link**: the person is created and chosen as the spouse in one
+step, so nobody has to save the record, go back, and add the marriage afterwards.
+
+The link is written on **both** records, so the archive reads correctly if you
+open the file, and the tree draws the couple side by side with one line down to
+their children. (Step 2 still lists spouses as chips, for a second marriage or
+to remove one.)
+
+Being married to a known family member also counts as an answer to step 1: a
+wife or husband marrying in usually has no parents in this archive, and they can
+still be recorded and placed in the tree.
 
 Family members can also reach it from any profile page via **Update details**.
 
@@ -122,8 +139,10 @@ npm run backup -- --to ~/Drive  # -> somewhere that survives this machine
 ```
 
 `backup` copies the archive file exactly as the server writes it — same rows,
-same IDs — and names it with the date. Put that copy somewhere outside the
-server: your own Google Drive, a private repository, a USB stick.
+same IDs — and names it with the date. Photos and video uploaded through
+**Admin → Media** live beside it in `data/media/`, so the same command copies
+them into `backups/media-<date>/`. Put that copy somewhere outside the server:
+your own Google Drive, a private repository, a USB stick.
 
 To come back:
 
@@ -172,6 +191,36 @@ sits under it in the header. Restart after changing them.
 There is **no Google Form to maintain**: the site *is* the form. Everything a
 relative would submit through a Form is entered on **Update info** instead, and
 lands in the archive immediately.
+
+## The family album
+
+The overview page can carry photographs and a video of the family — the house,
+a wedding, the village, a face nobody has a picture of anywhere else. It is
+opt-in: until an administrator adds something, the page looks exactly as before.
+
+**To add a photo or a video (no terminal needed):**
+
+1. Open `/admin` and sign in with the administrator password.
+2. Click the **Media** tab.
+3. Click **Choose file** and pick a photo (JPG, PNG, WebP, GIF) or a video
+   (MP4, WebM).
+4. Type a **caption** — “The old house at Pasarma” — and a **year** if you know it.
+5. Click **Add to the gallery**.
+6. Open `/` (the overview). Under the statistics the section **From the family
+   album** shows the photo, or a video with its own play button.
+
+Repeat for as many as you like. **Remove** next to an entry in **Admin → Media**
+deletes it, file and all.
+
+| | |
+| --- | --- |
+| **Who sees it** | Everyone who visits the site. Captions and years are public too — do not write anything private in a caption. |
+| **Where it is stored** | `data/media/` on the server: the files, plus `manifest.json`, which is the list of what they are. Never inside the archive, so a lost gallery never costs a family record. |
+| **Limits** | 8 MB per file and 60 items by default (`MEDIA_MAX_KB`, `MEDIA_MAX_ITEMS`). Anything that is not a photo or a video is refused; so is a file whose browser-declared type does not match one of those formats. |
+| **Files are checked before they are served** | `/media/<file>` only returns a file that the manifest lists, so a request cannot reach any other file on the server. |
+| **Free hosting wipes it** | On Render's free plan the disk is thrown away on every redeploy and restart — the gallery empties, exactly as the archive would. Add a paid disk, or run `npm run backup` after adding photos. |
+
+`MEDIA_ENABLED=false` hides the whole feature.
 
 ## Getting it online
 
@@ -291,6 +340,8 @@ Details: **[docs/PRIVACY.md](docs/PRIVACY.md)**.
 | `GET` | `/api/person/:personId` | public | Profile, relatives, ancestry |
 | `GET` | `/api/history` | public | Stories |
 | `GET` | `/api/revision` | public | "Has anything changed?" probe |
+| `GET` | `/api/media` | public | The gallery: photo and video entries, oldest first |
+| `GET` | `/media/<file>` | public | One photo or video, only if the manifest lists it |
 | `GET` | `/api/auth/session` | public | Tier, CSRF token, capabilities |
 | `POST` | `/api/auth/family` · `/api/auth/admin` · `/api/auth/logout` | public / any | Sessions |
 | `GET` | `/api/contribute/capabilities` | public | Whether this viewer may edit |
@@ -303,6 +354,7 @@ Details: **[docs/PRIVACY.md](docs/PRIVACY.md)**.
 | `POST` | `/api/admin/person/:id/verify` | admin | verified / pending / rejected |
 | `POST` | `/api/admin/merge` | admin | Merge a duplicate |
 | `POST` | `/api/admin/assign-ids` | admin | Write derived IDs back |
+| `POST` · `DELETE` | `/api/admin/media` · `/api/admin/media/:id` | admin | Add or remove a photo/video (JSON, base64 body) |
 
 Errors are always JSON: `{ "error": { "code": "...", "message": "...", "details": ... } }`.
 

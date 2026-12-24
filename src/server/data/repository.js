@@ -945,6 +945,35 @@ export function createRepository({ cfg = config, adapter } = {}) {
     return imported;
   }
 
+  /**
+   * The other half of a marriage.
+   *
+   * A spouse link is drawn from either side, but the stored archive should read
+   * correctly on its own — open the sheet, or a backup, and both rows name each
+   * other. This returns the cell writes that put `personId` on each spouse's row.
+   */
+  function spouseBackLinks(snapshot, personId, spouseIds) {
+    const columnIndex = snapshot.fields.people.get('spouseIds');
+    if (columnIndex === undefined) return [];
+
+    // Contributions arrive as a comma-joined column value, updates as an array.
+    const list = Array.isArray(spouseIds) ? spouseIds : String(spouseIds ?? '').split(',');
+    const writes = [];
+    for (const spouseId of list) {
+      const id = clean(spouseId).toUpperCase();
+      if (!id || id === personId) continue;
+      const spouse = snapshot.records.find((candidate) => candidate.personId === id);
+      if (!spouse) continue;
+      const current = [...(spouse.spouseIds || [])];
+      if (current.includes(personId)) continue;
+      const value = [...current, personId].join(', ');
+      for (const rowNumber of spouse.mergedRows?.length ? spouse.mergedRows : [spouse.rowNumber]) {
+        writes.push({ rowNumber, columnIndex, value });
+      }
+    }
+    return writes;
+  }
+
   async function contribute({ personId = null, fields = {}, kind = null } = {}) {
     if (!fields || typeof fields !== 'object' || Array.isArray(fields)) {
       throw contributionError('Send { fields: { ... } }.');
@@ -1015,6 +1044,11 @@ export function createRepository({ cfg = config, adapter } = {}) {
       }
 
       await sheetAdapter.updateCells(cfg.sheets.peopleSheet, writes);
+
+      // If a spouse was added here, the other row says so as well.
+      const backLinks = toApply.spouseIds ? spouseBackLinks(snapshot, record.personId, toApply.spouseIds) : [];
+      if (backLinks.length) await sheetAdapter.updateCells(cfg.sheets.peopleSheet, backLinks);
+
       invalidate();
       logger.info('Family member updated a record', {
         personId: record.personId,
@@ -1076,8 +1110,22 @@ export function createRepository({ cfg = config, adapter } = {}) {
     for (const cell of cells) cellsArray[cell.columnIndex] = cell.value;
 
     await sheetAdapter.appendRows(cfg.sheets.peopleSheet, [cellsArray]);
+
+    // The marriage is recorded on the spouse's row as well, so the archive does
+    // not depend on which record was created first.
+    const backLinks = spouseBackLinks(snapshot, newId, values.spouseIds);
+    if (backLinks.length) {
+      // The cache still describes the archive before this append, which is what
+      // the reverse-link lookup needs (the new person is not in it yet).
+      await sheetAdapter.updateCells(cfg.sheets.peopleSheet, backLinks);
+    }
+
     invalidate();
-    logger.info('Family member added a person', { personId: newId, visibility: defaults.visibility });
+    logger.info('Family member added a person', {
+      personId: newId,
+      visibility: defaults.visibility,
+      spouseLinks: backLinks.length,
+    });
 
     return {
       ok: true,

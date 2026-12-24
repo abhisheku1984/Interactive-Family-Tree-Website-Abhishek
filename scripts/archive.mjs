@@ -17,7 +17,7 @@
  * The copy is the same JSON the server writes, so it holds exactly what the
  * site holds — nothing is re-derived and no ID changes.
  */
-import { copyFile, mkdir, readFile, rename, writeFile, access } from 'node:fs/promises';
+import { copyFile, cp, mkdir, readFile, readdir, rename, writeFile, access } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
@@ -68,7 +68,7 @@ async function exists(file) {
   }
 }
 
-export async function backup({ archive, to = null, now = new Date() } = {}) {
+export async function backup({ archive, to = null, now = new Date(), mediaDir: galleryDir = config.media.dir } = {}) {
   if (!(await exists(archive))) {
     throw new Error(
       `There is nothing to back up yet: ${archive} does not exist. Open the site once, or restore a copy.`,
@@ -79,7 +79,23 @@ export async function backup({ archive, to = null, now = new Date() } = {}) {
   await mkdir(dir, { recursive: true });
   const target = path.join(dir, `family-${stamp(now)}.json`);
   await copyFile(archive, target);
-  return { target, peopleCount };
+
+  // The gallery lives beside the archive, not inside it. The people are the
+  // irreplaceable part, but a folder of family photographs is worth keeping too.
+  let mediaDir = null;
+  let mediaCount = 0;
+  if (galleryDir && (await exists(galleryDir))) {
+    const files = await readdir(galleryDir);
+    const media = files.filter((name) => name !== 'manifest.json' && !name.startsWith('.'));
+    if (media.length) {
+      mediaDir = path.join(dir, `media-${stamp(now)}`);
+      await mkdir(mediaDir, { recursive: true });
+      await cp(galleryDir, mediaDir, { recursive: true });
+      mediaCount = media.length;
+    }
+  }
+
+  return { target, peopleCount, mediaDir, mediaCount };
 }
 
 export async function restore({ archive, from } = {}) {
@@ -118,8 +134,9 @@ async function main(argv) {
   if (command === 'backup') {
     const toIndex = rest.indexOf('--to');
     const to = toIndex === -1 ? null : path.resolve(rest[toIndex + 1] ?? '');
-    const { target, peopleCount } = await backup({ archive, to });
+    const { target, peopleCount, mediaDir, mediaCount } = await backup({ archive, to });
     console.log(`Copied ${peopleCount} people to ${target}`);
+    if (mediaDir) console.log(`Copied ${mediaCount} photos and videos to ${mediaDir}`);
     console.log('Keep that file somewhere that survives this machine — your Google Drive or a private repo.');
     return;
   }
