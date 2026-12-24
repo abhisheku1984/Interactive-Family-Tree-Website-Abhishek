@@ -1,5 +1,6 @@
 import { api } from '../api.js';
 import { rememberMeta } from '../state.js';
+import { currentPath } from '../router.js';
 import { h, spinner, errorState, pageTitle, icon, displayName } from '../ui.js';
 import { personCard, sectionHead, statBlock, callout, generationLabel } from '../components/cards.js';
 
@@ -7,15 +8,31 @@ export async function renderHome({ main }) {
   pageTitle('Family overview');
   main.replaceChildren(h('div', { class: 'container' }, spinner('Loading the family archive…')));
 
+  // This page awaits twice (archive, then gallery). If someone navigates away
+  // while the second request is in flight, drawing the overview afterwards
+  // would paint over whatever page they moved to, so every await is followed by
+  // "am I still the page in the address bar?".
+  const page = currentPath();
+
   let data;
   try {
     data = await api.overview();
+    if (currentPath() !== page) return;
   } catch (error) {
     main.replaceChildren(h('div', { class: 'container' }, errorState(error, () => renderHome({ main }))));
     return;
   }
 
   rememberMeta(data.meta);
+
+  // The gallery is decoration: if it fails, the page still renders.
+  let media = { items: [] };
+  try {
+    media = await api.media();
+  } catch {
+    media = { items: [] };
+  }
+  if (currentPath() !== page) return;
 
   const siteName = data.meta?.site?.name || 'Our Family Heritage';
   const stats = data.stats;
@@ -198,7 +215,65 @@ export async function renderHome({ main }) {
       )
     : null;
 
-  main.replaceChildren(hero, howItWorks, branchSection, recentSection, privacySection);
+  const gallerySection = mediaSection(media.items);
+
+  main.replaceChildren(hero, gallerySection, howItWorks, branchSection, recentSection, privacySection);
+}
+
+/**
+ * "From the family album": the photos and the video an administrator uploaded.
+ * Nothing is drawn when the gallery is empty, so a new site looks untouched.
+ */
+function mediaSection(items) {
+  if (!items?.length) return null;
+
+  const figures = items.map((item) => {
+    const media =
+      item.kind === 'video'
+        ? h('video', {
+            class: 'album__media',
+            src: item.url,
+            controls: true,
+            preload: 'metadata',
+            playsinline: true,
+          })
+        : h('img', {
+            class: 'album__media',
+            src: item.url,
+            alt: item.caption || 'A photograph from the family album',
+            loading: 'lazy',
+            decoding: 'async',
+          });
+
+    return h(
+      'figure',
+      { class: item.kind === 'video' ? 'album__item album__item--video' : 'album__item' },
+      media,
+      item.caption || item.year
+        ? h(
+            'figcaption',
+            { class: 'album__caption' },
+            item.caption ? h('span', {}, item.caption) : null,
+            item.year ? h('span', { class: 'album__year' }, item.year) : null,
+          )
+        : null,
+    );
+  });
+
+  return h(
+    'section',
+    { class: 'section album' },
+    h(
+      'div',
+      { class: 'container' },
+      sectionHead({
+        eyebrow: 'From the family album',
+        title: 'Photographs and memories',
+        action: null,
+      }),
+      h('div', { class: 'album__grid' }, figures),
+    ),
+  );
 }
 
 /**

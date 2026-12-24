@@ -18,6 +18,8 @@ import { createContributeRouter } from './routes/contribute.js';
 import { createStatusRouter } from './routes/status.js';
 import { createClientLogRouter } from './routes/clientLog.js';
 import { createGithubBackup, createBackupScheduler } from './lib/github.js';
+import { createMediaStore } from './media.js';
+import { createMediaAdminRouter, createMediaFileRouter, createMediaPublicRouter } from './routes/media.js';
 
 /**
  * Build the Express application. Kept separate from server.js so tests can
@@ -59,6 +61,10 @@ export function createApp({ repo }) {
   app.locals.backups = backups;
   app.locals.backup = backup;
 
+  // Photos and video for the overview page. Created lazily by the store, so an
+  // untouched gallery costs nothing on disk.
+  const media = config.media.enabled ? createMediaStore({ dir: config.media.dir, maxBytes: config.media.maxBytes, maxItems: config.media.maxItems }) : null;
+
   app.disable('x-powered-by');
   // Behind the preview proxy / a load balancer, so rate limiting sees real IPs.
   app.set('trust proxy', 1);
@@ -81,7 +87,14 @@ export function createApp({ repo }) {
     });
     next();
   });
-  app.use(express.json({ limit: config.limits.jsonBodyLimit }));
+  // One JSON parser, with a larger limit on the single route that carries a
+  // photo or a video. Everything else keeps the small limit.
+  const smallJson = express.json({ limit: config.limits.jsonBodyLimit });
+  const bigJson = express.json({ limit: config.media.bodyLimit });
+  app.use((req, res, next) => {
+    const isUpload = req.method === 'POST' && req.path === '/api/admin/media';
+    return (isUpload ? bigJson : smallJson)(req, res, next);
+  });
 
   app.get('/healthz', (req, res) => {
     res.json({ ok: true, mode: repo.mode, build: BUILD_ID, uptimeSeconds: Math.round(process.uptime()) });
@@ -92,6 +105,8 @@ export function createApp({ repo }) {
 
   app.use('/api/auth', createAuthRouter());
   app.use('/api', createPublicRouter(repo));
+  app.use('/api', createMediaPublicRouter(media));
+  app.use('/api/admin', createMediaAdminRouter(media));
   app.use('/api', createContributeRouter(repo, { backups }));
   app.use('/api/admin', createAdminRouter(repo));
 
@@ -99,6 +114,9 @@ export function createApp({ repo }) {
 
   // A plain, server-rendered page that works even if the SPA cannot start.
   app.use(createStatusRouter(repo));
+
+  // /media/<file> — the photos and video themselves.
+  app.use('/', createMediaFileRouter(media));
 
 
   // ---- versioned module graph --------------------------------------------

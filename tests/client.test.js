@@ -23,8 +23,10 @@ process.env.SECURE_COOKIES = 'false';
 process.env.SHEETS_CACHE_TTL_SECONDS = '0';
 process.env.SITE_NAME = 'The Pasarma Upadhyay Family';
 process.env.FAMILY_NAME = 'Pasarma, Gopalganj, Bihar';
+// The gallery writes files: keep them in the test's temporary directory.
+process.env.MEDIA_DIR = path.join(tmpDir, 'media');
 
-const HEADERS = ['Tree Order', 'Full Name', 'Gender', "Father's Person ID", "Mother's Person ID", 'Person ID', 'Status', 'Privacy Setting', 'Consent to Publish', 'Date of Birth', 'Ancestral Village', 'Profession', 'Biography'];
+const HEADERS = ['Tree Order', 'Full Name', 'Gender', "Father's Person ID", "Mother's Person ID", "Spouse's Person ID", 'Person ID', 'Status', 'Privacy Setting', 'Consent to Publish', 'Date of Birth', 'Ancestral Village', 'Profession', 'Biography'];
 const rows = [
   { 'Full Name': 'Shyam Lal', 'Person ID': 'FAM-000001', Status: 'Verified', 'Privacy Setting': 'public', 'Consent to Publish': 'Yes', 'Date of Birth': '1898', 'Ancestral Village': 'Rampur', Profession: 'Farmer', Biography: 'A long and detailed biography of the eldest recorded ancestor of this family.' },
   { 'Full Name': 'Sita Devi', "Father's Person ID": '', 'Person ID': 'FAM-000002', Status: 'Verified', 'Privacy Setting': 'public', 'Consent to Publish': 'Yes', 'Date of Birth': '1905', 'Ancestral Village': 'Rampur' },
@@ -388,6 +390,100 @@ test('a mother who is not in the archive can be added while adding a child', asy
   assert.match(document.querySelector('form').textContent, /Mother: Smt. Kamla Devi/i);
 });
 
+test('a wife can be added by name from the first step, and the marriage is written on both records', async () => {
+  const { navigate } = await import('../web/js/router.js');
+  const { api } = await import('../web/js/api.js');
+
+  await navigate('/members');
+  await navigate('/update');
+  await waitFor(() => document.querySelector('.tabs'), { label: 'editor' });
+
+  [...document.querySelectorAll('.tab')].find((node) => /Add someone new/i.test(node.textContent)).click();
+  await waitFor(() => document.querySelector('select[name="__spouseStep1"]'), { label: 'spouse picker in the first step' });
+
+  // The gap the family reported: a spouse picker on the very first screen.
+  assert.ok(document.querySelector('form select[name="fatherId"]'), 'the father picker is still there');
+  assert.ok(document.querySelector('form select[name="motherId"]'), 'the mother picker is still there');
+
+  const addSpouse = [...document.querySelectorAll('button')].find((node) => /Add the husband or wife/i.test(node.textContent));
+  assert.ok(addSpouse, 'the first step offers to add a spouse who is not in the archive');
+  addSpouse.click();
+
+  const panel = await waitFor(() => document.querySelector('.parent-add:not([hidden])'), { label: 'add-spouse panel' });
+  assert.match(panel.textContent, /husband or wife/i);
+  panel.querySelector('input[name="newSpouseName"]').value = 'Sunita Devi';
+  [...panel.querySelectorAll('button')].find((node) => /Add and link/i.test(node.textContent)).click();
+
+  await waitFor(() => /Sunita Devi/.test(document.querySelector('form').textContent), { label: 'the new wife is chosen' });
+  const wifeOption = [...document.querySelectorAll('form select[name="__spouseStep1"] option')]
+    .find((option) => /Sunita Devi/.test(option.textContent));
+  assert.ok(wifeOption, 'the new wife has an archive ID');
+  const wifeId = wifeOption.value;
+
+  // No parents are needed now: being married to a known person places them.
+  [...document.querySelectorAll('button')].find((node) => /Continue to this person/i.test(node.textContent)).click();
+  await waitFor(() => !document.querySelector('form input[name="fullName"]').closest('[hidden]'), { label: 'details revealed' });
+
+  document.querySelector('form input[name="fullName"]').value = 'Mohan Upadhyay';
+  document.querySelector('form select[name="gender"]').value = 'male';
+  document.querySelector('form').dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
+
+  await waitFor(() => window.location.pathname.startsWith('/person/'), { label: 'redirect to the new profile' });
+  const husbandId = decodeURIComponent(window.location.pathname.split('/').pop());
+  assert.match(husbandId, /^FAM-/);
+
+  // Both records name each other, so the screenshot of the sheet reads correctly.
+  const husband = await api.person(husbandId);
+  const wife = await api.person(wifeId);
+  assert.deepEqual(husband.person.spouseIds, [wifeId]);
+  assert.deepEqual(wife.person.spouseIds, [husbandId]);
+
+  // And the tree draws them as one couple: the same generation, side by side.
+  const tree = await api.tree();
+  const husbandNode = tree.nodes.find((node) => node.personId === husbandId);
+  const wifeNode = tree.nodes.find((node) => node.personId === wifeId);
+  assert.ok(husbandNode && wifeNode, 'both spouses are on the tree');
+  assert.equal(husbandNode.generation, wifeNode.generation);
+});
+
+test('an administrator can add a photo to the gallery and the overview shows it', async () => {
+  const { api } = await import('../web/js/api.js');
+  const { applySession } = await import('../web/js/state.js');
+  const { navigate } = await import('../web/js/router.js');
+
+  applySession(await api.loginAdmin('test-admin-password-123'));
+
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const added = await api.adminAddMedia({
+    filename: 'house.png',
+    mimeType: 'image/png',
+    data: png,
+    caption: 'The old house at Pasarma',
+    year: '1974',
+  });
+  assert.ok(added.item.id);
+
+  await navigate('/members');
+  await navigate('/');
+  const figure = await waitFor(() => document.querySelector('.album__item img'), { label: 'album photo' });
+  assert.match(figure.getAttribute('src'), /^\/media\//);
+  assert.equal(figure.getAttribute('loading'), 'lazy');
+  assert.match(document.querySelector('.album').textContent, /The old house at Pasarma/);
+  assert.match(document.querySelector('.album').textContent, /1974/);
+
+  // Removing it takes the whole section away again: no empty gallery frame.
+  await api.adminRemoveMedia(added.item.id);
+  await navigate('/members');
+  await navigate('/');
+  await waitFor(() => document.querySelector('.hero'), { label: 'overview' });
+  assert.ok(!document.querySelector('.album'), 'the gallery is hidden when there is nothing in it');
+
+  // Back to the family tier for the tests that follow.
+  await api.logout();
+  const family = await api.unlockFamily('test-family-code');
+  applySession(family);
+});
+
 test('the admin dashboard opens and renders every tab after signing in', async () => {
   const { api } = await import('../web/js/api.js');
   const { applySession } = await import('../web/js/state.js');
@@ -406,7 +502,10 @@ test('the admin dashboard opens and renders every tab after signing in', async (
 
   // Each tab renders without throwing, including on the seeded records.
   const tabs = [...document.querySelectorAll('.admin-nav__item')];
-  assert.equal(tabs.length, 5);
+  assert.deepEqual(
+    tabs.map((tab) => tab.textContent.replace(/\d+$/, '').trim()),
+    ['Overview', 'Records', 'Issues', 'Duplicates', 'Media', 'Setup'],
+  );
   for (const tab of tabs) {
     tab.click();
     await waitFor(() => document.querySelector('.admin-panel'), { label: `panel for ${tab.textContent}` });

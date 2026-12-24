@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile, readFile, readdir } from 'node:fs/promises';
+import { mkdtemp, writeFile, readFile, readdir, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -38,6 +38,23 @@ test('backup copies the archive next to it with a dated name', async () => {
   assert.equal(path.basename(target), 'family-2026-12-24-1803.json');
   assert.equal(path.dirname(target), path.join(dir, 'backups'));
   assert.deepEqual(JSON.parse(await readFile(target, 'utf8')), archiveWith(['Moti Upadhyay', 'Nand Jee Upadhyay']));
+});
+
+test('a backup carries the photos and videos with the archive', async () => {
+  const { dir, archive } = await scratch();
+  await mkdir(path.dirname(archive), { recursive: true });
+  await writeFile(archive, JSON.stringify(archiveWith(['Moti Upadhyay'])));
+
+  const gallery = path.join(dir, 'data', 'media');
+  await mkdir(gallery, { recursive: true });
+  await writeFile(path.join(gallery, 'abc123.png'), 'not really a png');
+  await writeFile(path.join(gallery, 'manifest.json'), JSON.stringify({ items: [] }));
+
+  const result = await backup({ archive, now: new Date('2026-12-24T18:03:00'), mediaDir: gallery });
+
+  assert.equal(result.mediaCount, 1, 'the manifest is not counted as a photo');
+  assert.equal(result.mediaDir, path.join(dir, 'backups', 'media-2026-12-24-1803'));
+  assert.deepEqual(await readdir(result.mediaDir), ['abc123.png', 'manifest.json']);
 });
 
 test('backing up with nothing to back up says so instead of writing an empty file', async () => {
