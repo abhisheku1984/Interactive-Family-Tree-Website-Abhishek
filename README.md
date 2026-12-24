@@ -200,6 +200,10 @@ records, not from a stored picture:
   are, so the family itself cannot be rearranged by accident.
 * Nice extras: zoom and pan, search with jump-to, collapse a branch, hide a
   generation, and a dashed card for an ancestor whose name was never recorded.
+* Records marked **family only** are not drawn for visitors, so the tree says so:
+  a line above it reads *“4 relatives are family-only”* with a button to enter
+  the family access code. Without that, a relative you added would look like it
+  had never been saved.
 
 ## How names are shown
 

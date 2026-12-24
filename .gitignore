@@ -17,3 +17,5 @@ credentials/
 # The archive itself (never the source under src/server/data/).
 /data/
 /backups/
+# Downloads from the family's Google Drive backup.
+/google_drive/

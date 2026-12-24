@@ -175,6 +175,28 @@ test('the tree page draws cards and connectors', async () => {
   assert.ok([...nodes].every((node) => node.textContent.includes('Sri ')), 'every box carries the honorific, while the sheet keeps the plain name');
 });
 
+test('the tree says how many relatives the family code is hiding, and offers to unlock', async () => {
+  const { navigate } = await import('../web/js/router.js');
+  await navigate('/tree');
+
+  const note = await waitFor(
+    () => [...document.querySelectorAll('[role="status"]')].find((node) => /family-only/.test(node.textContent)),
+    { label: 'family-only note' },
+  );
+  assert.match(note.textContent, /1 relative is family-only/, 'the count comes from the API, not a guess');
+  assert.match(note.textContent, /hidden from visitors/i);
+
+  const button = [...note.querySelectorAll('button')].find((node) => /family access code/i.test(node.textContent));
+  assert.ok(button, 'the note must offer a way to enter the code');
+
+  // Clicking it must open the unlock dialog, not do nothing.
+  button.click();
+  const dialog = await waitFor(() => document.getElementById('modal-root')?.querySelector('[role="dialog"]'), { label: 'unlock dialog' });
+  assert.match(dialog.textContent, /Family access/);
+
+  document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+});
+
 test('the members page lists people and supports search', async () => {
   const { navigate } = await import('../web/js/router.js');
   await navigate('/members');

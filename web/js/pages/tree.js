@@ -181,6 +181,35 @@ export async function renderTree({ main, search }) {
     h('span', { class: 'legend__item' }, `${status.textContent}`),
   );
 
+  // People who exist but are marked family-only are invisible here until the
+  // access code is entered. Without this line the tree simply looks like those
+  // relatives were never added, which reads as lost data.
+  const hiddenCount = Number(data.stats?.hidden ?? 0);
+  const familyOnlyNote =
+    hiddenCount > 0 && state.tier !== 'admin'
+      ? h(
+          'div',
+          { class: 'callout', role: 'status', style: { display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap', margin: '14px 0 0' } },
+          h(
+            'div',
+            { style: { flex: '1 1 260px' } },
+            h('strong', {}, `${hiddenCount} ${hiddenCount === 1 ? 'relative is' : 'relatives are'} family-only.`),
+            ' ',
+            `${hiddenCount === 1 ? 'That record is' : 'Those records are'} in the archive but hidden from visitors — enter the family access code to show ${hiddenCount === 1 ? 'it' : 'them'} in the tree.`,
+          ),
+          h(
+            'button',
+            {
+              class: 'btn btn--small',
+              type: 'button',
+              onclick: () => document.dispatchEvent(new CustomEvent('family:unlock')),
+            },
+            icon('lock', { size: 15 }),
+            'Enter family access code',
+          ),
+        )
+      : null;
+
   const unlinked = data.nodes.filter((node) => !data.edges.some((edge) => edge.from === node.personId || edge.to === node.personId));
   const linked = data.nodes.filter((node) => !unlinked.includes(node));
 
@@ -224,6 +253,7 @@ export async function renderTree({ main, search }) {
         ),
       ),
       data.warning ? h('div', { class: 'callout callout--warn' }, h('div', {}, h('strong', {}, 'Showing older data. '), data.warning.message)) : null,
+      familyOnlyNote,
       toolbar,
       mount,
       legend,
