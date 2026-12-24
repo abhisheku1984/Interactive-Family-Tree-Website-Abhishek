@@ -1,0 +1,20 @@
+{
+  "name": "Pasarma family tree",
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:22",
+  // Installs dependencies and gives you a .env to edit; nothing secret is in Git.
+  "postCreateCommand": "npm install && ([ -f .env ] || cp .env.example .env)",
+  "forwardPorts": [3000],
+  "portsAttributes": {
+    "3000": {
+      "label": "Family tree",
+      "onAutoForward": "openPreview",
+      // Public, so the address works in a normal browser tab and can be sent to
+      // relatives. The site's own family access code still guards the records.
+      "visibility": "public"
+    }
+  },
+  "remoteEnv": {
+    "PORT": "3000",
+    "HOST": "0.0.0.0"
+  }
+}
