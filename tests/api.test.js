@@ -552,7 +552,7 @@ test('the shell carries the build id and a versioned entry script', async () => 
   const response = await fetch(`${base}/`);
   const html = await response.text();
   assert.match(html, /<meta name="app-build" content="[^"]+" \/>/);
-  assert.match(html, /src="\/js\/app\.js\?v=[^"]+"/);
+  assert.match(html, /src="\/jsb\/[^"/]+\/app\.js"/, 'the entry module is versioned by path');
 
   const health = await (await fetch(`${base}/healthz`)).json();
   assert.equal(typeof health.build, 'string');
@@ -618,7 +618,7 @@ test('the status page is server-rendered and needs no JavaScript', async () => {
 test('the shell loads a classic watchdog before the module script', async () => {
   const html = await (await fetch(`${base}/`)).text();
   const watchdog = html.indexOf('/js/alive.js');
-  const module = html.indexOf('/js/app.js');
+  const module = html.indexOf('/jsb/');
   assert.ok(watchdog > -1, 'the watchdog is part of the shell');
   assert.ok(module > -1, 'the app module is still requested');
   assert.ok(watchdog < module, 'the watchdog must load first, or a broken module leaves a blank page');

@@ -101,8 +101,32 @@ export function createApp({ repo }) {
   app.use(createStatusRouter(repo));
 
 
-  // ---- static SPA ---------------------------------------------------------
+  // ---- versioned module graph --------------------------------------------
+  // A module's relative imports resolve against its own URL, so serving the whole
+  // graph under /jsb/<build>/ versions every file at once: a browser cannot mix a
+  // module cached from an older build with a fresh one, which fails at link time
+  // ("does not provide an export named …") and leaves the page blank.
   const webRoot = path.join(ROOT_DIR, 'web');
+  const jsRoot = path.join(webRoot, 'js');
+  const versionedJs = express.static(jsRoot, {
+    index: false,
+    etag: config.isProduction,
+    lastModified: config.isProduction,
+    setHeaders(res) {
+      res.setHeader(
+        'Cache-Control',
+        config.isProduction ? 'public, max-age=31536000, immutable' : 'no-store',
+      );
+      res.setHeader('X-App-Build', BUILD_ID);
+    },
+  });
+
+  app.use('/jsb/:build', (req, res, next) => {
+    if (!req.path.endsWith('.js')) return next();
+    versionedJs(req, res, next);
+  });
+
+  // ---- static SPA ---------------------------------------------------------
   app.use(
     express.static(webRoot, {
       index: false,
@@ -134,7 +158,13 @@ export function createApp({ repo }) {
         // the HTML rather than waiting for a round trip.
         .replace(/<title>[^<]*<\/title>/, `<title>${escape(config.site.name)}</title>`)
         .replace('</head>', `    <meta name="app-build" content="${escape(BUILD_ID)}" />\n  </head>`)
-        .replace('src="/js/app.js"', `src="/js/app.js?v=${escape(BUILD_ID)}"`);
+        // The entry module carries the build in its path, and every relative
+        // import inside it inherits that path.
+        .replace('src="/js/app.js"', `src="/jsb/${escape(BUILD_ID)}/app.js"`)
+        .replace('src="/js/alive.js"', `src="/js/alive.js?v=${escape(BUILD_ID)}"`)
+        // The stylesheet changes with the markup it styles; version it too, or a
+        // cached copy will style a new page.
+        .replace('href="/css/styles.css"', `href="/css/styles.css?v=${escape(BUILD_ID)}"`);
     }
     return shellCache;
   };
@@ -146,7 +176,7 @@ export function createApp({ repo }) {
    */
   function isAssetRequest(pathname) {
     if (path.extname(pathname)) return true;
-    return /^\/(js|css|img|fonts|assets)\//.test(pathname);
+    return /^\/(js|jsb|css|img|fonts|assets)\//.test(pathname);
   }
 
   app.get('*', (req, res, next) => {
