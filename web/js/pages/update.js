@@ -311,6 +311,126 @@ export async function renderUpdate({ main, search }) {
         .map(personOption),
     ];
 
+    // ---- step 1: parents ---------------------------------------------------
+    // A record's place in the tree comes from its parents, so relatives are
+    // asked for them before anything else. Choosing a parent is what attaches
+    // the new person to the right branch; without it the tree cannot draw them.
+    const parentChoices = directory
+      .filter((candidate) => candidate.personId !== person?.personId)
+      .map(personOption);
+
+    const fatherSelect = selectInput({
+      name: 'fatherId',
+      value: person?.fatherId || '',
+      placeholder: isNew ? 'Select the father\u2019s name' : 'Not recorded',
+      options: parentChoices,
+    });
+    const motherSelect = selectInput({
+      name: 'motherId',
+      value: person?.motherId || '',
+      placeholder: isNew ? 'Select the mother\u2019s name' : 'Not recorded',
+      options: parentChoices,
+    });
+    const eldestChoice = checkbox({
+      name: '__eldest',
+      checked: isNew && directory.length === 0,
+      label: 'This is the eldest known ancestor',
+      hint: 'There is no one above this person in the archive, so no parents are needed.',
+    });
+    const parentsError = h('p', { class: 'field-error', role: 'alert' });
+    const parentSummary = h('p', { class: 'small muted', style: { margin: 0 } });
+
+    const nameOf = (id) => directory.find((candidate) => candidate.personId === id)?.fullName || '';
+
+    function parentSummaryText() {
+      const father = nameOf(fatherSelect.value);
+      const mother = nameOf(motherSelect.value);
+      if (!father && !mother) return 'No parents selected';
+      return [father ? `Father: ${father}` : null, mother ? `Mother: ${mother}` : null].filter(Boolean).join(' · ');
+    }
+
+    function paintParentSummary() {
+      parentSummary.textContent = parentSummaryText();
+    }
+    paintParentSummary();
+
+    // Everything except the parents card is hidden until step 1 is answered.
+    // It stays in the form (hidden, not disabled) so its values are still sent.
+    let step = 1;
+    let detailNodes = [];
+
+    function showStep(next) {
+      step = next;
+      parentsCard.hidden = next !== 1;
+      for (const node of detailNodes) node.hidden = next !== 2;
+      paintParentSummary();
+      if (next === 1) fatherSelect.focus();
+    }
+
+    /** Step 1 must be answered before any details can be edited. */
+    function confirmParents() {
+      parentsError.textContent = '';
+      const father = fatherSelect.value;
+      const mother = motherSelect.value;
+      if (father && mother && father === mother) {
+        parentsError.textContent = 'The same person cannot be both the father and the mother.';
+        return;
+      }
+      const eldest = Boolean(eldestChoice.querySelector('input')?.checked);
+      if (isNew && !father && !mother && !eldest) {
+        parentsError.textContent =
+          'Choose at least one parent from the archive, or tick that this is the eldest known ancestor.';
+        return;
+      }
+      showStep(2);
+    }
+
+    const continueButton = h(
+      'button',
+      { class: 'btn btn--gold', type: 'button', onclick: confirmParents },
+      isNew ? 'Continue to this person\u2019s details' : 'Continue to the details',
+      icon('chevron', { size: 15 }),
+    );
+    const changeParentsButton = h(
+      'button',
+      { class: 'btn btn--ghost btn--small', type: 'button', onclick: () => showStep(1) },
+      'Change parents',
+    );
+
+    const parentsCard = h(
+      'div',
+      { class: 'card card--raised' },
+      formSection({
+        title: isNew ? 'Step 1 of 2 \u00b7 Who are this person\u2019s parents?' : 'Step 1 of 2 \u00b7 Confirm the parents',
+        description: isNew
+          ? 'Pick the parents from the archive first. That is what places the new person in the right branch of the tree; the rest of the details come next.'
+          : 'These are the links the tree uses to place this record. Correct them here, then continue to the details.',
+        children: [
+          field({ label: 'Father', control: fatherSelect }),
+          field({ label: 'Mother', control: motherSelect }),
+          field({ label: 'Or', wide: true, control: eldestChoice }),
+          parentsError,
+          h(
+            'div',
+            { class: 'toolbar', style: { marginTop: '4px' } },
+            continueButton,
+            h(
+              'button',
+              {
+                class: 'btn btn--ghost',
+                type: 'button',
+                onclick: () => (isNew ? paintChooser() : openPerson(person.personId)),
+              },
+              'Cancel',
+            ),
+          ),
+          directory.length === 0
+            ? h('p', { class: 'small muted', style: { margin: 0 } }, 'The archive is empty, so the first record has no parents to choose — tick the box above.')
+            : null,
+        ],
+      }),
+    );
+
     const chipsWrap = h('div', { class: 'chip-list' });
 
     function paintChips() {
@@ -373,6 +493,11 @@ export async function renderUpdate({ main, search }) {
         novalidate: true,
         onsubmit: async (event) => {
           event.preventDefault();
+          // Details are only editable once step 1 has been answered.
+          if (step === 1) {
+            confirmParents();
+            return;
+          }
           errors.textContent = '';
           submit.disabled = true;
           try {
@@ -449,6 +574,7 @@ export async function renderUpdate({ main, search }) {
           }
         },
       },
+      parentsCard,
       h(
         'div',
         { class: 'card card--raised' },
@@ -518,8 +644,12 @@ export async function renderUpdate({ main, search }) {
           title: 'Relationships',
           description: 'Pick people already in the archive. To add someone who is missing, save this record first and then add them.',
           children: [
-            field({ label: 'Father', control: selectInput({ name: 'fatherId', value: person?.fatherId || '', options: pickOptions }) }),
-            field({ label: 'Mother', control: selectInput({ name: 'motherId', value: person?.motherId || '', options: pickOptions }) }),
+            field({
+              label: 'Parents',
+              wide: true,
+              control: h('div', { class: 'toolbar', style: { gap: '10px', alignItems: 'center' } }, parentSummary, changeParentsButton),
+              hint: 'Chosen in step 1.',
+            }),
             field({
               label: 'Spouses',
               wide: true,
@@ -581,6 +711,10 @@ export async function renderUpdate({ main, search }) {
           : 'Your change is applied immediately. An administrator can still correct it later, and the archive keeps the previous details in the sheet history.',
       ),
     );
+
+    // The details are everything in the form except step 1's card.
+    detailNodes = [...form.children].filter((node) => node !== parentsCard);
+    showStep(1);
 
     panel.replaceChildren(
       h(

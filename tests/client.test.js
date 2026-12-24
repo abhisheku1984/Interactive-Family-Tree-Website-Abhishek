@@ -272,6 +272,12 @@ test('a family member can edit a record from the update page', async () => {
   pick.click();
 
   await waitFor(() => document.querySelector('form input[name="fullName"]'), { label: 'edit form' });
+  // Parents come first: continue past step 1 before the details are editable.
+  const continueToDetails = [...document.querySelectorAll('button')].find((node) => /Continue to the details/i.test(node.textContent));
+  assert.ok(continueToDetails, 'step 1 offers a way forward');
+  continueToDetails.click();
+  await waitFor(() => !document.querySelector('form input[name="fullName"]').closest('[hidden]'), { label: 'details revealed' });
+
   const nameInput = document.querySelector('form input[name="fullName"]');
   assert.equal(nameInput.value, 'Abhishek Kumar');
 
@@ -285,6 +291,35 @@ test('a family member can edit a record from the update page', async () => {
   const { api: apiAfter } = await import('../web/js/api.js');
   const fresh = await apiAfter.person('FAM-000005');
   assert.equal(fresh.person.profession, 'Architect');
+});
+
+test('adding someone new starts with the parents and cannot skip them', async () => {
+  const { navigate } = await import('../web/js/router.js');
+  await navigate('/update');
+  await waitFor(() => document.querySelector('.tabs'), { label: 'editor' });
+
+  const createTab = [...document.querySelectorAll('.tab')].find((node) => /Add someone new/i.test(node.textContent));
+  assert.ok(createTab, 'the create tab exists');
+  createTab.click();
+  await waitFor(() => document.querySelector('form').textContent.includes('Who are this person'), { label: 'parents step' });
+
+  // Step 1 is the only thing on screen.
+  assert.ok(document.querySelector('form input[name="fullName"]').closest('[hidden]'), 'details are hidden behind step 1');
+  assert.ok(document.querySelector('form select[name="fatherId"]'), 'a father can be chosen');
+  assert.ok(document.querySelector('form select[name="motherId"]'), 'a mother can be chosen');
+
+  // Trying to continue without answering says why.
+  const advance = [...document.querySelectorAll('button')].find((node) => /Continue to this person/i.test(node.textContent));
+  assert.ok(advance, 'step 1 offers a way forward');
+  advance.click();
+  await waitFor(() => document.querySelector('form').textContent.includes('Choose at least one parent'), { label: 'parents required' });
+  assert.ok(document.querySelector('form input[name="fullName"]').closest('[hidden]'), 'still hidden until answered');
+
+  // Choosing a parent opens the details.
+  document.querySelector('form select[name="fatherId"]').value = 'FAM-000005';
+  advance.click();
+  await waitFor(() => !document.querySelector('form input[name="fullName"]').closest('[hidden]'), { label: 'details revealed' });
+  assert.match(document.querySelector('form').textContent, /Father: Abhishek Kumar/i, 'the chosen parent is summarised');
 });
 
 test('the admin dashboard opens and renders every tab after signing in', async () => {

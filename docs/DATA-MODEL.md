@@ -37,10 +37,17 @@ and they are written as `Status: Pending` for an administrator to approve.
 
 The canonical column list used for local storage lives in
 `src/server/data/schema.js` (Timestamp, Full Name, Nickname, Gender, Date of
-Birth, Date of Death, Photograph, Birthplace, Ancestral Village, Education,
+Birth, Date of Death, Deceased, Photograph, Birthplace, Ancestral Village, Education,
 Profession, Family Background, Biography, Historical Information, Father's
 Person ID, Mother's Person ID, Spouse's Person ID, Branch, Person ID, Privacy
 Setting, Consent to Publish, Email, Mobile Number, Status, Last Updated).
+
+`Deceased` matters for privacy, not for display: a person with no death date is
+treated as living, and a living person is only shown to visitors when consent has
+been recorded. Ancestors usually have no death date, so `Deceased: Yes` is what
+makes them visible. An older archive without that column can be brought up to
+date with `node scripts/add-columns.mjs`, which inserts any missing canonical
+column and pads the rows so existing values keep their positions.
 
 A Google Sheet only needs the columns you care about — but a field with no
 column cannot be saved from the website, and the API says so

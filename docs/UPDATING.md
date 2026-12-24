@@ -28,6 +28,16 @@ already knows.
 
 **Add someone new** — for a relative who is not in the archive yet.
 
+Either way the form opens on **step 1: the parents**. Pick the father and
+mother from the people already in the archive, then press **Continue**. Only
+then do the details appear. The parents are what place someone in the right
+branch of the tree, so they are asked for first — a record with no parents is
+drawn on its own, away from the family.
+
+If the person is the eldest known ancestor, tick **This is the eldest known
+ancestor** instead; there is nobody above them to choose. The very first record
+in an empty archive has that box ticked already.
+
 ## 4. Fill in what you know
 
 You do not need to complete everything. The fields that matter most:
@@ -36,7 +46,7 @@ You do not need to complete everything. The fields that matter most:
 | --- | --- |
 | **Full name** | The name the archive displays. Corrections here fix the name everywhere. |
 | **Date of birth** | A year is enough (`1948`). Use `circa` or `?` if approximate. |
-| **Father / Mother** | These create the tree. Choosing them from the dropdown is what places a person in the right generation. |
+| **Parents** | Chosen in step 1, before the rest of the form. They are what place a person in the right generation; **Change parents** in the details view takes you back. |
 | **Spouse** | Add one or more. Pick from the list, then press **Add**. |
 | **Privacy** | Public, family only, or private — see below. |
 | **Consent** | Tick it only if the person has agreed to be shown publicly. |

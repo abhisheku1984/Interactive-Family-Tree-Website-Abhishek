@@ -156,6 +156,8 @@ Details: **[docs/PRIVACY.md](docs/PRIVACY.md)**.
 
 ## Authentication
 
+* Relatives reach **Update info** and are asked for the **parents first**, then the
+  details — that is what keeps every record attached to the right branch.
 * **Family members** unlock editing with `FAMILY_ACCESS_CODE`.
 * **Administrators** sign in with `ADMIN_PASSWORD` (or a scrypt
   `ADMIN_PASSWORD_HASH` from `npm run hash-password -- "passphrase"`).
@@ -236,6 +238,23 @@ tests/                 unit, integration, storage and client rendering tests
 docs/                  architecture, data model, Google setup, privacy, update guide
 ```
 
+## Loading the printed Vansavali
+
+The family chart is stored as data in `src/server/data/vansavali.js` (the tree,
+and how each link was read from the picture, is documented at the top of that
+file). Two commands put it into an archive and keep it correct:
+
+```bash
+node scripts/add-columns.mjs        # add any column an older archive is missing
+node scripts/import-vansavali.mjs   # add anyone from the chart who is not there yet
+```
+
+Both are safe to re-run: `add-columns` only adds what is absent, and the import
+skips people who are already in the archive. Add `--dry-run` to either to see
+what it would do, and `--refresh-existing` to the import to re-apply the chart's
+parent links and flags to people already stored — only fields that differ are
+written, so later edits survive.
+
 ## Deployment
 
 Any host that runs Node 20+ (a small VM, Fly.io, Railway, Render, a VPS behind
@@ -260,10 +279,11 @@ If you use local storage, mount `LOCAL_DATA_FILE` on a persistent volume and
 back it up — a container redeploy otherwise starts from an empty archive. The
 GitHub backup is the safety net for exactly that case.
 
-The running build id is shown in the footer and in `<meta name="app-build">`, and
-the entry script is served as `/js/app.js?v=<build>`. Tabs left open across a
-deploy get a "newer version is available" banner instead of quietly running old
-code.
+The running build id is shown in the footer and in `<meta name="app-build">`. The
+whole script graph is served under `/jsb/<build>/`, so a browser can never mix a
+file from one build with a file from another — the failure that once left an
+empty page. Tabs left open across a deploy get a "newer version is available"
+banner instead of quietly running old code.
 
 ## Limits worth knowing
 
