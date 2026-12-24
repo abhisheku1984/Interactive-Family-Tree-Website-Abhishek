@@ -634,3 +634,18 @@ test('client failures can be reported without a session', async () => {
   assert.equal(response.status, 204);
   assert.equal(response.headers.get('content-type') === null || !/json/.test(response.headers.get('content-type')), true);
 });
+
+test('the load pixel is served uncached so every visit is recorded', async () => {
+  const response = await fetch(`${base}/api/client-log/load?path=%2F&build=test`);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('content-type') || '', /image\/gif/);
+  assert.match(response.headers.get('cache-control') || '', /no-store/);
+  const bytes = Buffer.from(await response.arrayBuffer());
+  assert.equal(bytes.subarray(0, 6).toString('latin1'), 'GIF89a', 'a real 1x1 GIF, not an empty body');
+});
+
+test('a report by image beacon is accepted and also answers with the pixel', async () => {
+  const response = await fetch(`${base}/api/client-log/report?kind=boot&build=test&page=%2Ftree&message=hello`);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('content-type') || '', /image\/gif/);
+});

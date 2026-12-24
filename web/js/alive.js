@@ -35,18 +35,17 @@
       body.line = detail.line || detail.lineno;
       body.column = detail.column || detail.colno;
     }
+    // An image request is the most permissive channel a browser offers: no CORS,
+    // no preflight, no beacon queue, and allowed by our own CSP img-src.
     try {
-      var payload = JSON.stringify(body);
-      if (navigator.sendBeacon) {
-        navigator.sendBeacon('/api/client-log', new Blob([payload], { type: 'application/json' }));
-        return;
-      }
-      fetch('/api/client-log', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: payload,
-        keepalive: true,
-      }).catch(function () {});
+      var query = [];
+      Object.keys(body).forEach(function (key) {
+        var value = body[key];
+        if (value === undefined || value === null || value === '') return;
+        query.push(encodeURIComponent(key) + '=' + encodeURIComponent(String(value).slice(0, 300)));
+      });
+      var image = new Image();
+      image.src = '/api/client-log/report?' + query.join('&');
     } catch (error) {
       /* reporting must never be the thing that breaks the page */
     }
@@ -135,10 +134,17 @@
     report('rejection', event);
   });
 
+  function hasContent(element) {
+    if (!element) return false;
+    for (var index = 0; index < element.children.length; index += 1) {
+      var child = element.children[index];
+      if (!child.classList || !child.classList.contains('boot-placeholder')) return true;
+    }
+    return false;
+  }
+
   function checkRendered() {
-    var header = document.getElementById('site-header');
-    var main = document.getElementById('main');
-    var rendered = (header && header.children.length > 0) || (main && main.children.length > 0);
+    var rendered = hasContent(document.getElementById('site-header')) || hasContent(document.getElementById('main'));
     if (rendered) return;
     report('blank', lastProblem ? { message: lastProblem } : null);
     showFailure(lastProblem);
