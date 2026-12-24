@@ -54,6 +54,10 @@ for occasional use; a permanently open site is not what Codespaces is for.
 3. It asks for the two values marked `sync: false` in that file:
    `ADMIN_PASSWORD` and `FAMILY_ACCESS_CODE`. `SESSION_SECRET` is generated.
 4. Deploy. You get `https://pasarma-family-tree.onrender.com`.
+5. Open `https://…/admin`, sign in with `ADMIN_PASSWORD`, then **Setup → Import an
+   archive** and choose your backup (`pasarma-family-archive-<date>.json`). It
+   reports how many people the file holds before loading it. That is the whole
+   migration — the site now serves your family's records.
 
 **Read this before inviting relatives.** On the free plan the disk is
 ephemeral: every deploy, restart or idle wake-up starts with an empty
@@ -69,7 +73,9 @@ ephemeral: every deploy, restart or idle wake-up starts with an empty
   with `npm run restore -- <file>`.
 
 Other Node hosts (Fly.io, Railway, a small VPS) work the same way: run
-`npm start`, keep `data/` on a volume, set the same environment variables.
+`npm start`, keep `data/` on a volume, set the same environment variables, and
+load the records once through **Admin → Setup → Import an archive** (or with
+`npm run restore -- <file>` where there is a shell).
 
 ---
 

@@ -188,7 +188,7 @@ function panelFor(tab, data, reload) {
   if (tab === 'records') return recordsPanel(data, reload);
   if (tab === 'issues') return issuesPanel(data);
   if (tab === 'duplicates') return duplicatesPanel(data, reload);
-  if (tab === 'setup') return setupPanel(data);
+  if (tab === 'setup') return setupPanel(data, reload);
   return [];
 }
 
@@ -570,7 +570,7 @@ function duplicatesPanel(data, reload) {
   });
 }
 
-function setupPanel(data) {
+function setupPanel(data, reload) {
   const backupStatus = h('div', { class: 'small muted' }, 'Checking backup settings…');
   const backupButton = h(
     'button',
@@ -625,6 +625,92 @@ function setupPanel(data) {
     );
   })();
 
+  // ---- import an archive ---------------------------------------------------
+  // A fresh deployment starts with an empty archive and hosting platforms
+  // without a shell cannot run `npm run restore`, so the file is uploaded here.
+  const importName = h('span', { class: 'small muted' }, 'No file chosen yet.');
+  const importPreview = h('div', { class: 'small muted', role: 'status' }, '');
+  const importButton = h('button', { class: 'btn btn--small', type: 'button', disabled: true }, icon('upload', { size: 15 }), 'Import this file');
+  let pendingArchive = null;
+
+  const fileInput = h('input', {
+    type: 'file',
+    accept: '.json,application/json',
+    class: 'input',
+    'aria-label': 'Archive file to import',
+    onchange: async (event) => {
+      const file = event.target.files?.[0];
+      pendingArchive = null;
+      importButton.disabled = true;
+      importPreview.replaceChildren();
+      if (!file) {
+        importName.textContent = 'No file chosen yet.';
+        return;
+      }
+      importName.textContent = file.name;
+      let parsed;
+      try {
+        parsed = JSON.parse(await file.text());
+      } catch {
+        importPreview.replaceChildren(h('span', { class: 'field-error' }, 'That file is not valid JSON. Use the file from “Download JSON backup”.'));
+        return;
+      }
+      const people = parsed?.people;
+      const relationships = parsed?.relationships;
+      if (!people || !Array.isArray(people.headers) || !Array.isArray(people.rows)) {
+        importPreview.replaceChildren(h('span', { class: 'field-error' }, 'That file has no “people” table with headers and rows — it is not an archive this site wrote.'));
+        return;
+      }
+      if (!people.rows.length) {
+        importPreview.replaceChildren(h('span', { class: 'field-error' }, 'That file holds no people, so importing it would empty the archive. Nothing will be changed.'));
+        return;
+      }
+      pendingArchive = parsed;
+      importButton.disabled = false;
+      importPreview.replaceChildren(
+        h('span', {}, `Ready to import ${people.rows.length} people and ${relationships?.rows?.length ?? 0} relationship rows.`),
+      );
+    },
+  });
+
+  importButton.onclick = async () => {
+    if (!pendingArchive) return;
+    const ok = await confirmDialog({
+      title: 'Replace the archive on this server?',
+      message: 'Everyone with the family code will see the imported records instead of the current ones. A copy of the current file is kept beside it, so this can be undone on the server.',
+      confirmLabel: 'Import',
+    });
+    if (!ok) return;
+    importButton.disabled = true;
+    try {
+      const result = await api.adminImport(pendingArchive);
+      toast(`Imported ${result.people} people.`, { type: 'success' });
+      importPreview.replaceChildren(
+        h('span', {}, `Imported ${result.people} people and ${result.relationships} relationship rows.`),
+        result.backupFile ? h('span', { class: 'tiny muted' }, ` The previous file is ${result.backupFile}.`) : null,
+      );
+      pendingArchive = null;
+      await reload();
+    } catch (error) {
+      importPreview.replaceChildren(h('span', { class: 'field-error' }, error.message));
+      importButton.disabled = false;
+    }
+  };
+
+  const importCard = h(
+    'div',
+    { class: 'card stack' },
+    h('h3', {}, 'Import an archive'),
+    h(
+      'p',
+      { class: 'small muted', style: { margin: 0 } },
+      'A new server starts with an empty archive. Upload a backup — the file from “Download JSON backup”, from `npm run backup`, or from the family’s Drive — to load the records in one go. This is how a host without a terminal gets its families back.',
+    ),
+    h('div', { class: 'field' }, h('label', {}, 'Archive file (.json)'), fileInput, importName),
+    h('div', { class: 'toolbar' }, importButton),
+    importPreview,
+  );
+
   return [
     h(
       'div',
@@ -639,6 +725,7 @@ function setupPanel(data) {
       ),
       backupStatus,
     ),
+    importCard,
     h(
       'div',
       { class: 'card stack' },
