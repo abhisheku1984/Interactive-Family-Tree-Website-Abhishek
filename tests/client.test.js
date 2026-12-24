@@ -24,7 +24,7 @@ process.env.SHEETS_CACHE_TTL_SECONDS = '0';
 process.env.SITE_NAME = 'The Pasarma Upadhyay Family';
 process.env.FAMILY_NAME = 'Pasarma, Gopalganj, Bihar';
 
-const HEADERS = ['Tree Order', 'Full Name', "Father's Person ID", "Mother's Person ID", 'Person ID', 'Status', 'Privacy Setting', 'Consent to Publish', 'Date of Birth', 'Ancestral Village', 'Profession', 'Biography'];
+const HEADERS = ['Tree Order', 'Full Name', 'Gender', "Father's Person ID", "Mother's Person ID", 'Person ID', 'Status', 'Privacy Setting', 'Consent to Publish', 'Date of Birth', 'Ancestral Village', 'Profession', 'Biography'];
 const rows = [
   { 'Full Name': 'Shyam Lal', 'Person ID': 'FAM-000001', Status: 'Verified', 'Privacy Setting': 'public', 'Consent to Publish': 'Yes', 'Date of Birth': '1898', 'Ancestral Village': 'Rampur', Profession: 'Farmer', Biography: 'A long and detailed biography of the eldest recorded ancestor of this family.' },
   { 'Full Name': 'Sita Devi', "Father's Person ID": '', 'Person ID': 'FAM-000002', Status: 'Verified', 'Privacy Setting': 'public', 'Consent to Publish': 'Yes', 'Date of Birth': '1905', 'Ancestral Village': 'Rampur' },
@@ -321,6 +321,49 @@ test('adding someone new starts with the parents and cannot skip them', async ()
   advance.click();
   await waitFor(() => !document.querySelector('form input[name="fullName"]').closest('[hidden]'), { label: 'details revealed' });
   assert.match(document.querySelector('form').textContent, /Father: Sri Abhishek Kumar/i, 'the chosen parent is summarised');
+});
+
+test('a mother who is not in the archive can be added while adding a child', async () => {
+  const { navigate } = await import('../web/js/router.js');
+  const { api } = await import('../web/js/api.js');
+
+  await navigate('/members');
+  await navigate('/update');
+  await waitFor(() => document.querySelector('.tabs'), { label: 'update page' });
+
+  const createTab = [...document.querySelectorAll('.tab')].find((node) => /Add someone new/i.test(node.textContent));
+  createTab.click();
+  await waitFor(() => document.querySelector('select[name="motherId"]'), { label: 'mother picker' });
+
+  // All twenty Vansavali records are men, so there is nobody to pick as a mother.
+  const addMother = [...document.querySelectorAll('.parent-add__link button')].find((node) => /Add the mother/i.test(node.textContent));
+  assert.ok(addMother, 'the mother picker offers to create a new record');
+  addMother.click();
+
+  const panel = await waitFor(() => document.querySelector('.parent-add:not([hidden])'), { label: 'add-parent panel' });
+  assert.match(panel.textContent, /mother/i);
+  panel.querySelector('input[name="newParentName"]').value = 'Kamla Devi';
+  [...panel.querySelectorAll('button')].find((node) => /Add her and choose/i.test(node.textContent)).click();
+
+  const motherSelect = document.querySelector('select[name="motherId"]');
+  await waitFor(() => {
+    const chosen = motherSelect.options[motherSelect.selectedIndex];
+    return chosen && chosen.textContent.includes('Smt. Kamla Devi');
+  }, { label: 'the new mother is chosen' });
+
+  const newMotherId = motherSelect.value;
+  assert.match(newMotherId, /^FAM-/);
+  assert.ok(motherSelect.querySelector(`option[value="${newMotherId}"]`).textContent.includes('Smt. Kamla Devi'));
+
+  // The record really exists, as a woman, saved from this page.
+  const created = await api.person(newMotherId);
+  assert.equal(created.person.fullName, 'Kamla Devi');
+  assert.equal(created.person.gender, 'female');
+
+  // Step 1 is now answered, so the details open.
+  [...document.querySelectorAll('button')].find((node) => /Continue to this person/i.test(node.textContent)).click();
+  await waitFor(() => !document.querySelector('form input[name="fullName"]').closest('[hidden]'), { label: 'details revealed' });
+  assert.match(document.querySelector('form').textContent, /Mother: Smt. Kamla Devi/i);
 });
 
 test('the admin dashboard opens and renders every tab after signing in', async () => {

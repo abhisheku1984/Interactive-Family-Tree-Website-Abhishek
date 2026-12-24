@@ -319,18 +319,149 @@ export async function renderUpdate({ main, search }) {
       .filter((candidate) => candidate.personId !== person?.personId)
       .map(personOption);
 
+    const fatherPlaceholder = isNew ? 'Select the father\u2019s name' : 'Not recorded';
+    const motherPlaceholder = isNew ? 'Select the mother\u2019s name' : 'Not recorded';
     const fatherSelect = selectInput({
       name: 'fatherId',
       value: person?.fatherId || '',
-      placeholder: isNew ? 'Select the father\u2019s name' : 'Not recorded',
+      placeholder: fatherPlaceholder,
       options: parentChoices,
     });
     const motherSelect = selectInput({
       name: 'motherId',
       value: person?.motherId || '',
-      placeholder: isNew ? 'Select the mother\u2019s name' : 'Not recorded',
+      placeholder: motherPlaceholder,
       options: parentChoices,
     });
+    // ---- a parent who is not in the archive yet ----------------------------
+    // The Vansavali names the men, so a mother often has no record to pick.
+    // Instead of sending the family away to create her first, the picker can
+    // add her here, and she is chosen for this person straight away.
+    const addParentPanel = h('div', { class: 'parent-add', hidden: true });
+
+    /** Rebuild both parent pickers after a record is created. */
+    function refreshParentOptions() {
+      const choices = directory
+        .filter((candidate) => candidate.personId !== person?.personId)
+        .map(personOption);
+      for (const select of [fatherSelect, motherSelect]) {
+        const keep = select.value;
+        const placeholder = select === fatherSelect ? fatherPlaceholder : motherPlaceholder;
+        select.replaceChildren(
+          h('option', { value: '' }, placeholder),
+          ...choices.map((option) => h('option', { value: option.value }, option.label)),
+        );
+        select.value = choices.some((option) => option.value === keep) ? keep : '';
+      }
+      paintParentSummary();
+    }
+
+    function addParentLink(kind) {
+      return h(
+        'button',
+        {
+          class: 'btn btn--ghost btn--small',
+          type: 'button',
+          'aria-label': kind === 'father' ? 'Add a father who is not in the archive yet' : 'Add a mother who is not in the archive yet',
+          onclick: () => openAddParent(kind),
+        },
+        icon('plus', { size: 14 }),
+        kind === 'father' ? 'Not listed? Add the father' : 'Not listed? Add the mother',
+      );
+    }
+
+    function openAddParent(kind) {
+      const isFather = kind === 'father';
+      const nameInput = textInput({
+        name: 'newParentName',
+        placeholder: isFather ? 'e.g. Ramyad Upadhyay' : 'e.g. Sita Devi',
+        maxLength: 120,
+      });
+      const visibility = radioGroup({
+        name: 'newParentVisibility',
+        value: 'family',
+        options: [
+          { value: 'family', label: 'Family only', hint: 'Only people with the family code see her.' },
+          { value: 'public', label: 'Everyone', hint: 'Shown to visitors on the tree and directory.' },
+        ],
+      });
+      const error = h('p', { class: 'field-error', role: 'alert' });
+      const save = h('button', { class: 'btn btn--gold btn--small', type: 'button' }, icon('plus', { size: 14 }), isFather ? 'Add him and choose' : 'Add her and choose');
+      const cancel = h('button', { class: 'btn btn--ghost btn--small', type: 'button', onclick: () => { addParentPanel.hidden = true; addParentPanel.replaceChildren(); } }, 'Cancel');
+
+      save.addEventListener('click', async () => {
+        error.textContent = '';
+        const fullName = nameInput.value.trim();
+        if (!fullName) {
+          error.textContent = 'Please type their name first.';
+          nameInput.focus();
+          return;
+        }
+        if (fullName.length < 2) {
+          error.textContent = 'That name looks too short.';
+          nameInput.focus();
+          return;
+        }
+
+        const otherId = (isFather ? motherSelect : fatherSelect).value;
+        const fields = {
+          fullName,
+          gender: isFather ? 'male' : 'female',
+          visibility: visibility.querySelector('input:checked')?.value || 'family',
+          consentGiven: 'No',
+        };
+        // Two people who are the father and mother of the same child are a
+        // couple, so record the marriage rather than leaving them unconnected.
+        if (otherId && directory.some((candidate) => candidate.personId === otherId)) {
+          fields.spouseIds = [otherId];
+        }
+
+        save.disabled = true;
+        try {
+          const result = await api.contribute({ kind: 'create', fields });
+          const created = {
+            personId: result.personId,
+            fullName,
+            gender: fields.gender,
+            visibility: fields.visibility,
+            dateOfBirthLabel: '',
+            yearBorn: null,
+          };
+          directory = [...directory, created].sort((a, b) => String(a.fullName).localeCompare(String(b.fullName)));
+          refreshParentOptions();
+          (isFather ? fatherSelect : motherSelect).value = result.personId;
+          paintParentSummary();
+          addParentPanel.hidden = true;
+          addParentPanel.replaceChildren();
+          const partner = otherId ? directory.find((candidate) => candidate.personId === otherId) : null;
+          toast(
+            partner
+              ? `${displayName(created)} added and chosen, married to ${displayName(partner)}.`
+              : `${displayName(created)} added and chosen.`,
+            { type: 'success' },
+          );
+        } catch (err) {
+          error.textContent = err?.message || String(err);
+        } finally {
+          save.disabled = false;
+        }
+      });
+
+      addParentPanel.replaceChildren(
+        h(
+          'div',
+          { class: 'parent-add__body' },
+          h('p', { class: 'small', style: { margin: 0 } }, isFather ? 'Add the father’s record' : 'Add the mother’s record'),
+          field({ label: 'Full name', control: nameInput, hint: 'As she or he should appear in the family tree.' }),
+          field({ label: 'Who can see this record', control: visibility }),
+          error,
+          h('div', { class: 'toolbar' }, save, cancel),
+        ),
+      );
+      addParentPanel.hidden = false;
+      nameInput.focus();
+    }
+
     const eldestChoice = checkbox({
       name: '__eldest',
       checked: isNew && directory.length === 0,
@@ -407,7 +538,10 @@ export async function renderUpdate({ main, search }) {
           : 'These are the links the tree uses to place this record. Correct them here, then continue to the details.',
         children: [
           field({ label: 'Father', control: fatherSelect }),
+          h('div', { class: 'parent-add__link' }, addParentLink('father')),
           field({ label: 'Mother', control: motherSelect }),
+          h('div', { class: 'parent-add__link' }, addParentLink('mother')),
+          addParentPanel,
           field({ label: 'Or', wide: true, control: eldestChoice }),
           parentsError,
           h(

@@ -589,6 +589,18 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .input::placeholder { color: var(--muted-soft); }
 .textarea { min-height: 96px; resize: vertical; }
+.parent-add__link { margin-top: -2px; }
+.parent-add__link .btn { padding-left: 0; color: var(--gold); }
+.parent-add__body {
+  display: grid;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius);
+  background: rgba(201, 162, 39, 0.05);
+}
+.parent-add__body .toolbar { margin: 0; }
+.parent-add .field { max-width: 420px; }
 .field-hint { font-size: 0.78rem; color: var(--muted-soft); }
 .field-error { font-size: 0.78rem; color: var(--rose); }
 

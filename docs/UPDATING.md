@@ -38,6 +38,19 @@ If the person is the eldest known ancestor, tick **This is the eldest known
 ancestor** instead; there is nobody above them to choose. The very first record
 in an empty archive has that box ticked already.
 
+### A parent who is not listed yet
+
+Mothers are often missing: a written Vansavali names the men, so there is no
+record to pick. Under each parent picker press **Not listed? Add the mother**
+(or *Add the father*). Type their name, choose whether the family or everyone
+may see the record, and press **Add her and choose**. The person is created,
+dropped into the picker and selected for you, and you can carry on with the
+child's details.
+
+If the other parent is already chosen, the two are also recorded as a couple —
+they are the father and mother of the same child — so the tree draws them side
+by side with one line down to the children.
+
 ## 4. Fill in what you know
 
 You do not need to complete everything. The fields that matter most:
