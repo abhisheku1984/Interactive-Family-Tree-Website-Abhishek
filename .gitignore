@@ -16,3 +16,4 @@ credentials/
 *.pem
 # The archive itself (never the source under src/server/data/).
 /data/
+/backups/

@@ -109,6 +109,37 @@ spreadsheet would (`People` and `Relationships`).
 * If the file cannot be parsed, the server refuses to start writing to it rather
   than overwriting your family's history.
 
+### Keeping a copy (`npm run backup` / `npm run restore`)
+
+A file on one server dies with that server: a rebuilt machine, a replaced
+container or a wiped folder takes the family's records with it, and Git cannot
+bring them back because `data/` is deliberately not in it. So the site ships a
+one-line answer:
+
+```
+npm run backup                  # -> backups/family-2026-12-24-1803.json
+npm run backup -- --to ~/Drive  # -> somewhere that survives this machine
+```
+
+`backup` copies the archive file exactly as the server writes it — same rows,
+same IDs — and names it with the date. Put that copy somewhere outside the
+server: your own Google Drive, a private repository, a USB stick.
+
+To come back:
+
+```
+npm run restore -- <file>       # replace the archive with that copy
+npm run restore -- check <file> # just say what the copy holds
+```
+
+`restore` reads the copy first and refuses anything that is not an archive, or
+that holds nobody — a restore can never empty the archive by accident. Whatever
+was on the server is renamed to `family.json.replaced-<date>`, not deleted, so a
+mistake is one rename away from being undone. Restart the site afterwards.
+
+Both commands are also plain scripts if you dislike npm:
+`node scripts/archive.mjs backup` and `node scripts/archive.mjs restore <file>`.
+
 ### Google Sheet (optional)
 
 Set `SHEETS_MODE=service-account` (or `apps-script`) and the same site reads and
