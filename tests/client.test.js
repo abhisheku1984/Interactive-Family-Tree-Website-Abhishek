@@ -22,6 +22,8 @@ process.env.SESSION_SECRET = 'test-session-secret-that-is-long-enough';
 process.env.SECURE_COOKIES = 'false';
 process.env.SHEETS_CACHE_TTL_SECONDS = '0';
 process.env.GOOGLE_FORM_URL = 'https://forms.example.com/family';
+process.env.SITE_NAME = 'The Rampur Family';
+process.env.FAMILY_NAME = 'Rampur · Sitapur · Hyderabad';
 
 const HEADERS = ['Full Name', "Father's Person ID", "Mother's Person ID", 'Person ID', 'Status', 'Privacy Setting', 'Consent to Publish', 'Date of Birth', 'Ancestral Village', 'Profession', 'Biography'];
 const rows = [
@@ -122,6 +124,15 @@ test('the home page renders statistics from the API', async () => {
   assert.match(document.querySelector('.hero h1').textContent, /Shyam Lal|Family|Archive/i);
   const stats = [...document.querySelectorAll('.stat__value')].map((node) => node.textContent);
   assert.equal(stats[0], '5', 'five people are visible publicly (the private cousin is hidden)');
+});
+
+test('titles use the configured site name', async () => {
+  await waitFor(() => document.title.includes('The Rampur Family'), { label: 'site title' });
+  const { pageTitle } = await import('../web/js/ui.js');
+  pageTitle('Members');
+  assert.equal(document.title, 'Members · The Rampur Family');
+  pageTitle('');
+  assert.equal(document.title, 'The Rampur Family');
 });
 
 test('the sample-data banner is shown in emulator mode', () => {

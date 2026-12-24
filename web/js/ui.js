@@ -293,6 +293,19 @@ export function debounce(fn, wait = 260) {
   };
 }
 
+let siteName = 'Family Heritage Archive';
+let currentTitle = '';
+
+/**
+ * The configured site name comes from the API, so titles are composed rather
+ * than string-replaced after the fact.
+ */
+export function setSiteName(name) {
+  if (name) siteName = String(name);
+  pageTitle(currentTitle);
+}
+
 export function pageTitle(title) {
-  document.title = title ? `${title} · Family Heritage Archive` : 'Family Heritage Archive';
+  currentTitle = title || '';
+  document.title = currentTitle ? `${currentTitle} · ${siteName}` : siteName;
 }
