@@ -14,4 +14,5 @@ build/
 credentials/
 *service-account*.json
 *.pem
-data/
+# The archive itself (never the source under src/server/data/).
+/data/

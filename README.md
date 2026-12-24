@@ -60,6 +60,14 @@ that a member of the family entered.
 | **What it cannot change** | Person IDs and verification status; those stay with administrators. |
 | **Guardrails** | Family code required, CSRF-checked, rate limited per IP, every field validated server-side (dates, emails, phone numbers, photo URLs, existing person IDs only), and a field with no matching column is reported loudly instead of silently dropped. |
 
+### A parent who is not in the list yet
+
+Mothers are usually the missing half of a written Vansavali. Under each parent
+picker, **Not listed? Add the mother** (or *Add the father*) asks for a name and
+who may see the record, creates the person, and selects them for the child in one
+step. If the other parent is already chosen the two are recorded as a couple, so
+the tree draws them side by side with a single line down to the children.
+
 Family members can also reach it from any profile page via **Update details**.
 
 Prefer an approval step? Set `CONTRIBUTIONS_AUTO_VERIFY=false`: edits are then
@@ -131,13 +139,45 @@ lands in the archive immediately.
 
 | Area | Details |
 | --- | --- |
-| **Update info** | Family-code-gated editing and adding, with relationship pickers, privacy controls, consent and validation |
-| **Interactive tree** | Generation rows, couple units, elbow connectors, zoom/pan, search with jump-to, collapse descendants, hide generations |
-| **Profiles** | Photograph, dates, places, education, profession, biography, historical notes, plus clickable parents, grandparents, spouses, children, siblings, uncles/aunts, cousins, nephews and a line of descent |
+| **Update info** | Family-code-gated editing and adding, with relationship pickers, privacy controls, consent and validation. A parent who is not in the archive yet can be **created from the picker** while adding their child |
+| **Interactive tree** | Generation rows, couple units, elbow connectors, zoom/pan, search with jump-to, collapse descendants, hide generations — and **Arrange boxes**, so an administrator can set the left-to-right order to match the written chart |
+| **Profiles** | Photograph, dates, places, education, profession, biography, historical notes, plus clickable parents, grandparents, spouses, children, siblings, uncles/aunts, cousins, nephews and a line of descent. Names are shown with **Sri** / **Smt.** |
 | **Directory** | Search across names, villages, professions and branches; filter by branch and generation; sort and paginate |
 | **History** | Long-form stories drawn from biographies and historical notes |
 | **Admin** | Verify/edit/merge, write-back, duplicate suggestions, validation issue list, storage status, live sync |
 | **Privacy** | `public` / `family` / `private` per record, a consent gate for living people, and unverified records held back |
+
+## The family tree
+
+![The tree as the site draws it: one founder centred at the top, five
+generations of the Pasarma Upadhyay family below](docs/images/family-tree.png)
+
+The chart the family keeps on paper is drawn here from the parent links in the
+records, not from a stored picture:
+
+* **Rows are generations.** A person's row comes from their parents — never from
+  their position in the sheet, and never from anything an administrator drags.
+* **The founder sits centred over his descendants**, and each generation is
+  packed in the order the archive lists its people (the order the Vansavali is
+  written) rather than the alphabet. Birth years win when they are recorded.
+* **Arrange boxes** (administrators, top of the tree page): drag a box sideways
+  or select it and press **← Left** / **Right →** to change the left-to-right
+  order inside a generation. It saves as you go and every visitor sees it;
+  **Reset arrangement** puts the automatic order back.
+* Arranging writes a number into the **Tree Order** column of that person's
+  record. It is presentation only: a drag can never change who someone's parents
+  are, so the family itself cannot be rearranged by accident.
+* Nice extras: zoom and pan, search with jump-to, collapse a branch, hide a
+  generation, and a dashed card for an ancestor whose name was never recorded.
+
+## How names are shown
+
+Records store names plainly — `Moti Upadhyay` — so they stay easy to search,
+edit and match against the sheet. The honorific is added at the moment the name
+is displayed: **Sri** for a man, **Smt.** for a woman, and nothing at all if the
+name already begins with Shri / Sri / Smt. / Dr. / Late. The tree, the
+directory, profiles, the history page and the family update screen all follow
+the same rule.
 
 ## Privacy model
 
