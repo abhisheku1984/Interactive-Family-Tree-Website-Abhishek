@@ -218,6 +218,42 @@ test('the update page asks for the family code when locked', async () => {
   assert.ok(!document.querySelector('.tabs'), 'no editor before unlocking');
 });
 
+test('the family access dialog opens, and the code typed into it unlocks editing', async () => {
+  // Regression: the dialog's Cancel button referenced its own closer before that
+  // closer was initialised, so opening it threw
+  // "Cannot access 'close' before initialization" and the gate could not be passed.
+  const trigger = [...document.querySelectorAll('button')].find((node) => /Enter access code/i.test(node.textContent));
+  assert.ok(trigger, 'the gate offers a way to enter the code');
+  trigger.click();
+
+  const dialog = await waitFor(() => document.querySelector('[role="dialog"]'), { label: 'access dialog' });
+  assert.match(dialog.textContent, /Records marked family-only/i);
+
+  const input = dialog.querySelector('input[type="password"]');
+  assert.ok(input, 'the dialog asks for the code');
+  input.value = 'test-family-code';
+
+  const unlock = [...dialog.querySelectorAll('button')].find((node) => node.textContent.trim() === 'Unlock');
+  assert.ok(unlock, 'the dialog has an Unlock button');
+  unlock.click();
+
+  await waitFor(() => !document.querySelector('[role="dialog"]'), { label: 'dialog closes' });
+  await waitFor(() => document.querySelector('.tabs'), { label: 'editor unlocked' });
+});
+
+test('a confirmation dialog opens and settles without the closer bug', async () => {
+  const { confirmDialog } = await import('../web/js/ui.js');
+  const answer = confirmDialog({ title: 'Delete record', message: 'This cannot be undone.' });
+
+  const dialog = await waitFor(() => document.querySelector('[role="dialog"]'), { label: 'confirm dialog' });
+  assert.match(dialog.textContent, /Delete record/);
+
+  const cancel = [...dialog.querySelectorAll('button')].find((node) => node.textContent.trim() === 'Cancel');
+  cancel.click();
+  assert.equal(await answer, false);
+  await waitFor(() => !document.querySelector('[role="dialog"]'), { label: 'dialog closed' });
+});
+
 test('a family member can edit a record from the update page', async () => {
   const { api } = await import('../web/js/api.js');
   const { loadSession } = await import('../web/js/state.js');

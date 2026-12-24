@@ -137,6 +137,12 @@ export async function renderUpdate({ main, search }) {
             ),
             h('a', { class: 'btn btn--ghost', href: '/admin' }, 'Administrator sign-in'),
           ),
+          h(
+            'p',
+            { class: 'small muted', style: { margin: '0 0 4px' } },
+            'The family code is what relatives type to add or correct their own details. ' +
+              'The administrator password is for whoever looks after the archive, and also unlocks this page.',
+          ),
           openInNewTabHint({ message: 'If the code is accepted but the page still asks for it, the embedded preview is blocking cookies.' }),
         ),
       ),

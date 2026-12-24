@@ -416,12 +416,12 @@ function editPerson(record, data, reload) {
 
   const errorNode = h('p', { class: 'field-error', role: 'alert' });
 
-  const { close } = showModal({
+  showModal({
     title: `Edit ${record.fullName}`,
     wide: true,
     body: h('div', { class: 'stack' }, h('p', { class: 'small muted' }, `Person ID ${record.personId} · sheet row ${(record.mergedRows || []).join(', ')}`), h('div', { style: { display: 'grid', gap: '12px', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))' } }, fields), errorNode),
-    actions: [
-      h('button', { class: 'btn btn--ghost btn--small', onclick: close }, 'Cancel'),
+    actions: (dismiss) => [
+      h('button', { class: 'btn btn--ghost btn--small', onclick: dismiss }, 'Cancel'),
       h(
         'button',
         {
@@ -434,13 +434,13 @@ function editPerson(record, data, reload) {
               if (String(value) !== String(original)) patch[field] = value;
             }
             if (!Object.keys(patch).length) {
-              close();
+              dismiss();
               return;
             }
             try {
               await api.adminUpdate(record.personId, patch);
               toast('Saved to the family sheet.', { type: 'success' });
-              close();
+              dismiss();
               await reload();
             } catch (error) {
               errorNode.textContent = error.message;

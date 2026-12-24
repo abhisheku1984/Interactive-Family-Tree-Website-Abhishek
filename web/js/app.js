@@ -184,7 +184,7 @@ function openUnlockModal() {
   const input = h('input', { class: 'input', type: 'password', autocomplete: 'off', placeholder: 'Family access code', 'aria-label': 'Family access code' });
   const errorNode = h('p', { class: 'field-error', role: 'alert' });
 
-  const { close } = showModal({
+  showModal({
     title: 'Family access',
     body: h(
       'div',
@@ -194,8 +194,8 @@ function openUnlockModal() {
       errorNode,
       openInNewTabHint({ message: 'If the code is accepted but nothing unlocks, the embedded preview is blocking cookies.' }),
     ),
-    actions: [
-      h('button', { class: 'btn btn--ghost btn--small', onclick: close }, 'Cancel'),
+    actions: (dismiss) => [
+      h('button', { class: 'btn btn--ghost btn--small', onclick: dismiss }, 'Cancel'),
       h(
         'button',
         {
@@ -204,7 +204,7 @@ function openUnlockModal() {
             try {
               const payload = await api.unlockFamily(input.value);
               applySession(payload);
-              close();
+              dismiss();
               toast('Family access unlocked for this session.', { type: 'success' });
               // Confirm the session really is honoured before pretending it is.
               await verifySessionStuck('family', errorNode);

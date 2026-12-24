@@ -194,6 +194,10 @@ export function toast(message, { type = 'info', timeout = 4200 } = {}) {
 
 /** Modal dialog with focus trapping and Escape handling. */
 export function showModal({ title, body, actions = [], wide = false, onClose = null }) {
+  // `actions` may be an array, or a function receiving the closer. The second
+  // form exists because building a Cancel button needs `close`, and a plain
+  // array is evaluated before `close` is initialised — which threw
+  // "Cannot access 'close' before initialization" the moment a modal opened.
   const root = document.getElementById('modal-root');
   const previouslyFocused = document.activeElement;
 
@@ -226,13 +230,15 @@ export function showModal({ title, body, actions = [], wide = false, onClose = n
     }
   };
 
+  const actionNodes = typeof actions === 'function' ? actions(close) : actions;
+
   const dialog = h(
     'div',
     { class: `modal${wide ? ' modal--wide' : ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': title, style: { position: 'relative' } },
     h('button', { class: 'modal__close', 'aria-label': 'Close dialog', onclick: close }, icon('close', { size: 15 })),
     h('h3', {}, title),
     body,
-    actions.length ? h('div', { class: 'toolbar', style: { marginTop: '20px', justifyContent: 'flex-end' } }, actions) : null,
+    actionNodes.length ? h('div', { class: 'toolbar', style: { marginTop: '20px', justifyContent: 'flex-end' } }, actionNodes) : null,
   );
 
   const backdrop = h(
@@ -264,19 +270,19 @@ export function confirmDialog({ title = 'Are you sure?', message = '', confirmLa
       settled = true;
       resolve(value);
     };
-    const { close } = showModal({
+    showModal({
       title,
       body: h('p', { class: 'muted' }, message),
       onClose: () => finish(false),
-      actions: [
-        h('button', { class: 'btn btn--ghost btn--small', onclick: () => { finish(false); close(); } }, 'Cancel'),
+      actions: (dismiss) => [
+        h('button', { class: 'btn btn--ghost btn--small', onclick: () => { finish(false); dismiss(); } }, 'Cancel'),
         h(
           'button',
           {
             class: `btn btn--small ${danger ? 'btn--danger' : ''}`,
             onclick: () => {
               finish(true);
-              close();
+              dismiss();
             },
           },
           confirmLabel,
