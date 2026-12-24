@@ -509,6 +509,9 @@ export async function renderUpdate({ main, search }) {
               values[name] = String(raw).trim();
             }
             values.consentGiven = data.get('consentGiven') ? 'Yes' : 'No';
+            // A death date implies this, but ancestors often have no date at all,
+            // and a living person must be able to be marked living again.
+            values.isDeceased = data.get('isDeceased') ? 'Yes' : 'No';
             if (data.get('visibility')) values.visibility = String(data.get('visibility'));
             if (data.get('fatherId') !== null) values.fatherId = String(data.get('fatherId') || '');
             if (data.get('motherId') !== null) values.motherId = String(data.get('motherId') || '');
@@ -530,6 +533,7 @@ export async function renderUpdate({ main, search }) {
               const original = {
                 ...person,
                 consentGiven: person.consentGiven ? 'Yes' : 'No',
+                isDeceased: person.isDeceased ? 'Yes' : 'No',
                 spouseIds: [...(person.spouseIds || [])],
               };
               const changed = {};
@@ -614,6 +618,15 @@ export async function renderUpdate({ main, search }) {
               label: 'Date of death',
               control: textInput({ name: 'dateOfDeath', value: person?.dateOfDeath || '', placeholder: 'Leave blank if living', maxLength: 40 }),
               hint: 'Filling this in marks the person as deceased.',
+            }),
+            field({
+              label: 'Has this person died?',
+              control: checkbox({
+                name: 'isDeceased',
+                checked: Boolean(person?.isDeceased || person?.dateOfDeath),
+                label: 'This person has died',
+                hint: 'A date of death sets this automatically. It decides whether the record is shown publicly, because living people need recorded consent.',
+              }),
             }),
             field({ label: 'Birthplace', control: textInput({ name: 'birthplace', value: person?.birthplace || '', maxLength: 120 }) }),
             field({ label: 'Ancestral village', control: textInput({ name: 'ancestralVillage', value: person?.ancestralVillage || '', maxLength: 120 }) }),

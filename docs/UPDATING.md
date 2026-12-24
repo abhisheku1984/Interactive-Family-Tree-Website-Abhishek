@@ -50,6 +50,7 @@ You do not need to complete everything. The fields that matter most:
 | **Spouse** | Add one or more. Pick from the list, then press **Add**. |
 | **Privacy** | Public, family only, or private — see below. |
 | **Consent** | Tick it only if the person has agreed to be shown publicly. |
+| **Has this person died?** | A date of death sets it automatically. It matters even without a date: a living person without consent is hidden from visitors, so ancestors must be marked deceased to appear. |
 
 Longer fields — biography, family background, historical notes — are what make
 the archive interesting. A paragraph about a migration, a trade, or a
