@@ -1,0 +1,17 @@
+node_modules/
+.env
+.env.local
+.env.*.local
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+coverage/
+dist/
+build/
+.vscode/
+.idea/
+credentials/
+*service-account*.json
+*.pem
+data/emulator.json

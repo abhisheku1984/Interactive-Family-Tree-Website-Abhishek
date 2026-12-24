@@ -1,0 +1,197 @@
+/**
+ * Client smoke tests: the real ES modules run inside jsdom against the real
+ * Express API. This catches runtime errors a syntax check cannot (bad imports,
+ * undefined helpers, broken render paths) for every page.
+ */
+import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { JSDOM } from 'jsdom';
+
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'family-tree-client-'));
+const dataFile = path.join(tmpDir, 'emulator.json');
+
+process.env.NODE_ENV = 'test';
+process.env.SHEETS_MODE = 'emulator';
+process.env.EMULATOR_DATA_FILE = dataFile;
+process.env.ADMIN_PASSWORD = 'test-admin-password-123';
+process.env.FAMILY_ACCESS_CODE = 'test-family-code';
+process.env.SESSION_SECRET = 'test-session-secret-that-is-long-enough';
+process.env.SECURE_COOKIES = 'false';
+process.env.SHEETS_CACHE_TTL_SECONDS = '0';
+process.env.GOOGLE_FORM_URL = 'https://forms.example.com/family';
+
+const HEADERS = ['Full Name', "Father's Person ID", "Mother's Person ID", 'Person ID', 'Status', 'Privacy Setting', 'Consent to Publish', 'Date of Birth', 'Ancestral Village', 'Profession', 'Biography'];
+const rows = [
+  { 'Full Name': 'Shyam Lal', 'Person ID': 'FAM-000001', Status: 'Verified', 'Privacy Setting': 'public', 'Consent to Publish': 'Yes', 'Date of Birth': '1898', 'Ancestral Village': 'Rampur', Profession: 'Farmer', Biography: 'A long and detailed biography of the eldest recorded ancestor of this family.' },
+  { 'Full Name': 'Sita Devi', "Father's Person ID": '', 'Person ID': 'FAM-000002', Status: 'Verified', 'Privacy Setting': 'public', 'Consent to Publish': 'Yes', 'Date of Birth': '1905', 'Ancestral Village': 'Rampur' },
+  { 'Full Name': 'Ramesh Kumar', "Father's Person ID": 'FAM-000001', "Mother's Person ID": 'FAM-000002', 'Person ID': 'FAM-000003', Status: 'Verified', 'Privacy Setting': 'public', 'Consent to Publish': 'Yes', 'Date of Birth': '1930', Profession: 'Engineer' },
+  { 'Full Name': 'Suresh Kumar', "Father's Person ID": 'FAM-000003', 'Person ID': 'FAM-000004', Status: 'Verified', 'Privacy Setting': 'public', 'Consent to Publish': 'Yes', 'Date of Birth': '1958', Profession: 'Consultant' },
+  { 'Full Name': 'Abhishek Kumar', "Father's Person ID": 'FAM-000004', 'Person ID': 'FAM-000005', Status: 'Verified', 'Privacy Setting': 'public', 'Consent to Publish': 'Yes', 'Date of Birth': '1990', Profession: 'Developer' },
+  { 'Full Name': 'Private Cousin', "Father's Person ID": 'FAM-000004', 'Person ID': 'FAM-000006', Status: 'Verified', 'Privacy Setting': 'private', 'Consent to Publish': 'Yes', 'Date of Birth': '1992' },
+];
+
+let server;
+let base;
+let dom;
+let document;
+let errors = [];
+
+function seed() {
+  return {
+    people: {
+      headers: HEADERS,
+      rows: rows.map((entry, index) => ({ rowNumber: index + 2, cells: HEADERS.map((header) => entry[header] ?? '') })),
+    },
+    relationships: { headers: ['Type', 'From Person ID', 'To Person ID'], rows: [] },
+  };
+}
+
+async function waitFor(predicate, { timeout = 4000, label = 'condition' } = {}) {
+  const started = Date.now();
+  while (Date.now() - started < timeout) {
+    const value = await predicate();
+    if (value) return value;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error(`Timed out waiting for ${label}`);
+}
+
+before(async () => {
+  fs.writeFileSync(dataFile, JSON.stringify(seed(), null, 2));
+
+  const { createApp } = await import('../src/server/app.js');
+  const { createRepository } = await import('../src/server/data/repository.js');
+  const { config } = await import('../src/server/config.js');
+  const app = createApp({ repo: createRepository({ cfg: config }) });
+
+  await new Promise((resolve) => {
+    server = app.listen(0, '127.0.0.1', resolve);
+  });
+  base = `http://127.0.0.1:${server.address().port}`;
+
+  const html = fs.readFileSync(path.join(import.meta.dirname, '../web/index.html'), 'utf8');
+  dom = new JSDOM(html, {
+    url: 'http://localhost/',
+    pretendToBeVisual: true,
+    runScripts: 'outside-only',
+  });
+
+  document = dom.window.document;
+
+  // Expose the browser globals the app modules expect. Some (e.g. navigator)
+  // are getter-only on globalThis in Node and must be redefined, not assigned.
+  for (const key of ['window', 'document', 'Node', 'Element', 'HTMLElement', 'CustomEvent', 'Event', 'KeyboardEvent']) {
+    Object.defineProperty(globalThis, key, { value: dom.window[key] ?? dom.window, configurable: true, writable: true });
+  }
+  globalThis.window.scrollTo = () => {};
+
+  // Relative URLs need an origin in Node's fetch; the app must keep using
+  // same-origin relative paths, which this stub proves.
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (input, init) => {
+    const url = typeof input === 'string' ? input : input.url;
+    if (!url.startsWith('/')) throw new Error(`Client made a non-relative request: ${url}`);
+    return realFetch(`${base}${url}`, init);
+  };
+
+  dom.window.addEventListener('error', (event) => errors.push(String(event.error || event.message)));
+  process.on('unhandledRejection', (reason) => errors.push(String(reason)));
+
+  await import('../web/js/app.js');
+});
+
+after(async () => {
+  await new Promise((resolve) => server.close(resolve));
+  dom.window.close();
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+});
+
+test('the shell renders the brand and navigation', async () => {
+  await waitFor(() => document.querySelector('.brand__name'), { label: 'header' });
+  const brand = document.querySelector('.brand__name').textContent;
+  assert.ok(brand.length > 0);
+  const links = [...document.querySelectorAll('.site-nav a')].map((a) => a.textContent);
+  assert.deepEqual(links, ['Overview', 'Family tree', 'Members', 'History', 'Add member', 'Admin']);
+});
+
+test('the home page renders statistics from the API', async () => {
+  await waitFor(() => document.querySelector('.hero h1'), { label: 'hero' });
+  assert.match(document.querySelector('.hero h1').textContent, /Shyam Lal|Family|Archive/i);
+  const stats = [...document.querySelectorAll('.stat__value')].map((node) => node.textContent);
+  assert.equal(stats[0], '5', 'five people are visible publicly (the private cousin is hidden)');
+});
+
+test('the sample-data banner is shown in emulator mode', () => {
+  const banner = document.getElementById('sample-banner');
+  assert.equal(banner.hidden, false);
+  assert.match(banner.textContent, /Sample data/);
+});
+
+test('the tree page draws cards and connectors', async () => {
+  const { navigate } = await import('../web/js/router.js');
+  await navigate('/tree');
+  await waitFor(() => document.querySelectorAll('.tree-node').length, { label: 'tree nodes' });
+
+  const nodes = document.querySelectorAll('.tree-node');
+  assert.equal(nodes.length, 5);
+  assert.ok(document.querySelectorAll('.tree-links path').length > 0, 'connectors should be drawn');
+  assert.ok(![...nodes].some((node) => node.textContent.includes('Private Cousin')), 'private record must not be drawn');
+});
+
+test('the members page lists people and supports search', async () => {
+  const { navigate } = await import('../web/js/router.js');
+  await navigate('/members');
+  await waitFor(() => document.querySelectorAll('.person-card').length, { label: 'member cards' });
+  assert.equal(document.querySelectorAll('.person-card').length, 5);
+});
+
+test('a person page shows details and clickable relatives', async () => {
+  const { navigate } = await import('../web/js/router.js');
+  await navigate('/person/FAM-000005');
+  await waitFor(() => document.querySelector('.profile-hero__name'), { label: 'profile' });
+
+  assert.equal(document.querySelector('.profile-hero__name').textContent, 'Abhishek Kumar');
+  const relations = document.querySelectorAll('.person-chip');
+  assert.ok(relations.length >= 1, 'relatives should be rendered as chips');
+  assert.ok([...relations].some((chip) => chip.getAttribute('href') === '/person/FAM-000004'));
+
+  const bodyText = document.querySelector('main').textContent;
+  assert.ok(!bodyText.includes('@example.com'), 'no contact details for visitors');
+});
+
+test('a private record shows a restricted message rather than failing', async () => {
+  const { navigate } = await import('../web/js/router.js');
+  await navigate('/person/FAM-000006');
+  await waitFor(() => document.querySelector('h1'), { label: 'restricted page' });
+  assert.match(document.querySelector('main').textContent, /not public|Restricted/i);
+});
+
+test('the history page lists long-form stories', async () => {
+  const { navigate } = await import('../web/js/router.js');
+  await navigate('/history');
+  await waitFor(() => document.querySelectorAll('.story').length, { label: 'stories' });
+  assert.equal(document.querySelectorAll('.story').length, 1);
+  assert.match(document.querySelector('.story').textContent, /Shyam Lal/);
+});
+
+test('the add-member page explains the form flow', async () => {
+  const { navigate } = await import('../web/js/router.js');
+  await navigate('/add');
+  await waitFor(() => document.querySelector('h1'), { label: 'add page' });
+  const link = [...document.querySelectorAll('a')].find((a) => a.href.includes('forms.example.com'));
+  assert.ok(link, 'the configured Google Form URL should be linked');
+});
+
+test('the admin page asks for a password when not signed in', async () => {
+  const { navigate } = await import('../web/js/router.js');
+  await navigate('/admin');
+  await waitFor(() => document.querySelector('input[type="password"]'), { label: 'admin login' });
+  assert.match(document.querySelector('main').textContent, /Administrator sign-in/);
+});
+
+test('no uncaught client errors occurred while rendering every page', () => {
+  assert.deepEqual(errors, []);
+});
