@@ -537,3 +537,66 @@ test('the served HTML already carries the configured site name', async () => {
   assert.match(html, /<title>The Rampur Family<\/title>/);
   assert.match(html, /id="main"/, 'the SPA shell is still served');
 });
+
+test('a missing asset is a real 404, not the SPA shell', async () => {
+  // Returning HTML for a missing module makes the browser fail confusingly.
+  for (const path of ['/js/pages/does-not-exist.js', '/css/nope.css', '/favicon.ico']) {
+    const response = await fetch(`${base}${path}`);
+    assert.equal(response.status, 404, `${path} should 404`);
+    const type = response.headers.get('content-type') || '';
+    assert.ok(!type.includes('html'), `${path} must not answer with HTML`);
+  }
+});
+
+test('the shell carries the build id and a versioned entry script', async () => {
+  const response = await fetch(`${base}/`);
+  const html = await response.text();
+  assert.match(html, /<meta name="app-build" content="[^"]+" \/>/);
+  assert.match(html, /src="\/js\/app\.js\?v=[^"]+"/);
+
+  const health = await (await fetch(`${base}/healthz`)).json();
+  assert.equal(typeof health.build, 'string');
+  const revision = await (await fetch(`${base}/api/revision`)).json();
+  assert.equal(revision.build, health.build);
+});
+
+// ---- backups --------------------------------------------------------------
+
+test('the archive can be downloaded as JSON by an administrator only', async () => {
+  const asFamily = await call('/api/admin/export');
+  assert.equal(asFamily.status, 401);
+
+  await loginFamily();
+  const asStillFamily = await call('/api/admin/export');
+  assert.equal(asStillFamily.status, 401);
+
+  const admin = await call('/api/auth/admin', {
+    method: 'POST',
+    body: { password: 'test-admin-password-123' },
+    useCookie: false,
+  });
+  cookie = admin.headers.get('set-cookie').split(';')[0];
+  csrf = admin.json.csrfToken;
+
+  const response = await call('/api/admin/export');
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('content-disposition') || '', /attachment; filename="family-archive-/);
+  const exported = JSON.parse(response.text);
+  assert.ok(Array.isArray(exported.people.rows));
+  assert.ok(exported.people.rows.length > 0, 'the backup contains the records');
+  assert.equal(typeof exported.exportedAt, 'string');
+});
+
+test('GitHub backup reports that it is not configured instead of failing obscurely', async () => {
+  const status = await call('/api/admin/backup/status');
+  assert.equal(status.status, 200);
+  assert.equal(status.json.configured, false);
+
+  const response = await call('/api/admin/backup/github', {
+    method: 'POST',
+    headers: { 'x-csrf-token': csrf },
+  });
+  assert.equal(response.status, 501);
+  assert.equal(response.json.error.code, 'backup_not_configured');
+  assert.match(response.json.error.message, /GITHUB_BACKUP_REPO/);
+});

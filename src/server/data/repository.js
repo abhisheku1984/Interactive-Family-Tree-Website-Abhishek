@@ -850,6 +850,17 @@ export function createRepository({ cfg = config, adapter } = {}) {
    * person, or create one. Returns the resulting person ID so the caller can
    * send the contributor straight to the updated record.
    */
+  /** The raw store, for backups. Contains contact details: admin only. */
+  async function exportData() {
+    const raw = await sheetAdapter.readAll();
+    return {
+      exportedAt: new Date().toISOString(),
+      source: sheetAdapter.mode,
+      people: raw.people,
+      relationships: raw.relationships,
+    };
+  }
+
   async function contribute({ personId = null, fields = {}, kind = null } = {}) {
     if (!fields || typeof fields !== 'object' || Array.isArray(fields)) {
       throw contributionError('Send { fields: { ... } }.');
@@ -1016,6 +1027,7 @@ export function createRepository({ cfg = config, adapter } = {}) {
     mergePeople,
     assignMissingIds,
     contribute,
+    exportData,
     fieldLabels: FIELD_TO_HEADER_LABEL,
   };
 }

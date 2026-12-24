@@ -13,7 +13,7 @@ import { logger } from '../lib/logger.js';
 
 const HOUR_MS = 60 * 60 * 1000;
 
-export function createContributeRouter(repo) {
+export function createContributeRouter(repo, { backups = null } = {}) {
   const router = express.Router();
   const limiter = createRateLimiter({
     windowMs: HOUR_MS,
@@ -75,6 +75,8 @@ export function createContributeRouter(repo) {
       });
 
       limiter.record(key);
+      // Keep a copy in version control when the family asked for that.
+      backups?.schedule();
       logger.info('Contribution accepted', {
         kind: result.kind,
         personId: result.personId,

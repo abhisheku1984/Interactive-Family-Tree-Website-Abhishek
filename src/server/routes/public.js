@@ -59,6 +59,7 @@ export function createPublicRouter(repo) {
       const snapshot = await repo.getSnapshot();
       res.json({
         revision: snapshot.meta.revision,
+        build: req.app.locals.buildId || 'dev',
         lastSyncedAt: snapshot.meta.fetchedAt,
         stale: Boolean(snapshot.stale),
         warning: snapshot.warning || null,

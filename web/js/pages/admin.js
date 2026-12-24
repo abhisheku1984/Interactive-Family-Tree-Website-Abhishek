@@ -571,7 +571,74 @@ function duplicatesPanel(data, reload) {
 }
 
 function setupPanel(data) {
+  const backupStatus = h('div', { class: 'small muted' }, 'Checking backup settings…');
+  const backupButton = h(
+    'button',
+    { class: 'btn btn--ghost btn--small', type: 'button', disabled: true },
+    icon('sync', { size: 15 }),
+    'Back up to GitHub',
+  );
+
+  (async () => {
+    let status = null;
+    try {
+      status = await api.adminBackupStatus();
+    } catch {
+      status = null;
+    }
+    if (!status) {
+      backupStatus.textContent = 'Backup status is unavailable.';
+      return;
+    }
+    if (!status.configured) {
+      backupStatus.replaceChildren(
+        h('p', { style: { margin: '0 0 6px' } }, 'A copy of the archive can be committed to a GitHub repository after every change. It is not configured yet.'),
+        h(
+          'p',
+          { style: { margin: 0 } },
+          'Set GITHUB_BACKUP_REPO=owner/repository and GITHUB_BACKUP_TOKEN on the server (the token needs Contents: read and write), then restart. Use a PRIVATE repository — the backup contains contact details.',
+        ),
+      );
+      return;
+    }
+
+    backupButton.disabled = false;
+    backupButton.onclick = async () => {
+      backupButton.disabled = true;
+      try {
+        const result = await api.adminBackupGithub();
+        toast('Archive committed to GitHub.', { type: 'success' });
+        backupStatus.replaceChildren(
+          h('p', { style: { margin: 0 } }, `Last backup: ${new Date(result.createdAt).toLocaleString()} · `, h('a', { href: result.commitUrl, target: '_blank', rel: 'noopener' }, 'view the commit')),
+        );
+      } catch (error) {
+        toast(error.message, { type: 'error', timeout: 9000 });
+        backupButton.disabled = false;
+      }
+    };
+
+    backupStatus.replaceChildren(
+      h('p', { style: { margin: '0 0 4px' } }, `Repository: ${status.repo} · branch ${status.branch} · file ${status.path}`),
+      h('p', { style: { margin: 0 } }, status.autoBackup ? 'Automatic backup is on: changes are committed shortly after they are saved.' : 'Automatic backup is off — use the button to take a backup when you want one.'),
+      status.lastBackupAt ? h('p', { style: { margin: '4px 0 0' } }, `Last backup: ${new Date(status.lastBackupAt).toLocaleString()}`) : null,
+      status.lastError ? h('p', { class: 'field-error', style: { margin: '4px 0 0' } }, status.lastError) : null,
+    );
+  })();
+
   return [
+    h(
+      'div',
+      { class: 'card stack' },
+      h('h3', {}, 'Backups'),
+      h('p', { class: 'small muted', style: { margin: 0 } }, 'Your records live on this server. Download a copy, or keep one in version control.'),
+      h(
+        'div',
+        { class: 'toolbar' },
+        h('a', { class: 'btn btn--ghost btn--small', href: '/api/admin/export' }, icon('link', { size: 15 }), 'Download JSON backup'),
+        backupButton,
+      ),
+      backupStatus,
+    ),
     h(
       'div',
       { class: 'card stack' },
@@ -596,13 +663,12 @@ function setupPanel(data) {
     ),
     callout({
       type: 'info',
-      title: 'Connecting the real sheet',
+      title: 'Where these records live',
       children: h(
         'div',
         { class: 'small muted' },
-        h('p', { style: { margin: '4px 0 6px' } }, '1. Share the family Google Sheet with the service account email as Viewer (Editor for write-back).'),
-        h('p', { style: { margin: '0 0 6px' } }, '2. Set SHEETS_MODE=service-account, SPREADSHEET_ID and GOOGLE_APPLICATION_CREDENTIALS on the server.'),
-        h('p', { style: { margin: 0 } }, '3. Restart the server and press “Sync now”.'),
+        h('p', { style: { margin: '4px 0 6px' } }, `Storage: ${data.meta.mode === 'local' ? 'a JSON file on this server (data/family.json)' : data.meta.mode}. Everyone with the family access code edits through the Update info page; changes appear immediately.`),
+        h('p', { style: { margin: 0 } }, 'The code itself lives in GitHub; the records do not, unless you switch the backup above on.'),
       ),
     }),
   ];

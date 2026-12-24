@@ -153,6 +153,15 @@ export const config = Object.freeze({
     perHour: Math.max(1, readInt('CONTRIBUTIONS_PER_HOUR', 30)),
   }),
 
+  // Optional: commit a copy of the archive into a (private) GitHub repository.
+  github: Object.freeze({
+    backupRepo: read('GITHUB_BACKUP_REPO', ''),
+    backupToken: read('GITHUB_BACKUP_TOKEN', ''),
+    backupBranch: read('GITHUB_BACKUP_BRANCH', 'main'),
+    backupPath: read('GITHUB_BACKUP_PATH', 'data/family.json'),
+    autoBackup: readBool('GITHUB_AUTO_BACKUP', false),
+  }),
+
   security: Object.freeze({
     // Nothing may frame the site by default (clickjacking defence). Hosted
     // preview panes opt in via FRAME_ANCESTORS; production must stay 'self'.

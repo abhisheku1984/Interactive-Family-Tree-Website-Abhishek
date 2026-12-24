@@ -1,4 +1,5 @@
 import express from 'express';
+import { config } from '../config.js';
 import { asyncHandler, requireCsrf, requireTier } from '../middleware.js';
 import { badRequest } from '../lib/errors.js';
 
@@ -6,6 +7,51 @@ export function createAdminRouter(repo) {
   const router = express.Router();
 
   router.use(requireTier('admin'));
+
+  /** Download the whole archive as JSON. Contains contact details: admin only. */
+  router.get(
+    '/export',
+    asyncHandler(async (req, res) => {
+      const data = await repo.exportData();
+      const stamp = new Date().toISOString().slice(0, 10);
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="family-archive-${stamp}.json"`);
+      res.setHeader('Cache-Control', 'no-store');
+      res.send(`${JSON.stringify(data, null, 2)}\n`);
+    }),
+  );
+
+  router.get('/backup/status', (req, res) => {
+    const status = req.app.locals.backups?.status() || { configured: false };
+    res.json({
+      ...status,
+      autoBackup: config.github.autoBackup,
+      path: config.github.backupPath,
+      branch: config.github.backupBranch,
+    });
+  });
+
+  router.post(
+    '/backup/github',
+    requireCsrf(),
+    asyncHandler(async (req, res) => {
+      const backup = req.app.locals.backup;
+      if (!backup?.configured) {
+        return res.status(501).json({
+          error: {
+            code: 'backup_not_configured',
+            message:
+              'GitHub backup is not set up. Add GITHUB_BACKUP_REPO=owner/repository and GITHUB_BACKUP_TOKEN to the server environment, restart, then try again.',
+          },
+        });
+      }
+      const data = await repo.exportData();
+      const result = await backup.commit(JSON.stringify(data, null, 2), {
+        message: `Family archive backup (${new Date().toISOString()})`,
+      });
+      res.json({ ok: true, ...result });
+    }),
+  );
 
   router.get(
     '/overview',

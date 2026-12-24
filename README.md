@@ -73,6 +73,21 @@ Turn the whole thing off with `CONTRIBUTIONS_ENABLED=false`.
 
 ## Where the data lives
 
+### GitHub is not the database
+
+The code lives in GitHub; the records do not. Two reasons, both important:
+
+* The archive holds living people's contact details. A repository is easy to
+  make public by accident, and Git keeps every version forever — including after
+  someone asks to be removed.
+* GitHub Pages only serves static files. This app needs a Node server to accept
+  the form and write records, so hosting on Pages cannot save anything you type.
+
+Instead the archive is stored on the server, and you can **optionally commit a
+copy to a private repository** — press *Back up to GitHub* in **Admin → Setup**,
+or set `GITHUB_AUTO_BACKUP=true` to commit automatically. Full instructions,
+including the token permissions: **[docs/BACKUP.md](docs/BACKUP.md)**.
+
 ### Local file (default)
 
 `data/family.json` — a plain JSON file holding the same two tables a
@@ -175,6 +190,8 @@ Details: **[docs/PRIVACY.md](docs/PRIVACY.md)**.
 | `GET` | `/api/contribute/capabilities` | public | Whether this viewer may edit |
 | `POST` | `/api/contribute` | family | Create or update a record |
 | `GET` | `/api/admin/overview` | admin | All records, issues, duplicates |
+| `GET` | `/api/admin/export` | admin | Download the archive as JSON |
+| `GET` · `POST` | `/api/admin/backup/status` · `/api/admin/backup/github` | admin | GitHub backup |
 | `POST` | `/api/admin/sync` | admin | Force a re-read |
 | `PATCH` | `/api/admin/person/:id` | admin | Update fields |
 | `POST` | `/api/admin/person/:id/verify` | admin | verified / pending / rejected |
@@ -228,6 +245,8 @@ nginx…).
 NODE_ENV=production
 SHEETS_MODE=local                 # or service-account
 LOCAL_DATA_FILE=/var/lib/family-tree/family.json   # persistent volume
+GITHUB_BACKUP_REPO=owner/private-archive           # optional backup
+GITHUB_BACKUP_TOKEN=github_pat_...                 # Contents: read and write
 SESSION_SECRET=<48 random bytes>
 ADMIN_PASSWORD_HASH=scrypt$...
 FAMILY_ACCESS_CODE=...
@@ -238,7 +257,13 @@ SECURE_COOKIES=true               # serve over HTTPS
 password, and `SECURE_COOKIES=true`.
 
 If you use local storage, mount `LOCAL_DATA_FILE` on a persistent volume and
-back it up — a container redeploy otherwise starts from an empty archive.
+back it up — a container redeploy otherwise starts from an empty archive. The
+GitHub backup is the safety net for exactly that case.
+
+The running build id is shown in the footer and in `<meta name="app-build">`, and
+the entry script is served as `/js/app.js?v=<build>`. Tabs left open across a
+deploy get a "newer version is available" banner instead of quietly running old
+code.
 
 ## Limits worth knowing
 

@@ -100,6 +100,28 @@ Two invariants worth stating:
 5. Edges are filtered to pairs where both ends are visible.
 6. Components are numbered so the client can lay branches out side by side.
 
+## Backups
+
+`repository.exportData()` returns the raw store. Two consumers:
+
+* `GET /api/admin/export` — a JSON download, no configuration needed.
+* `lib/github.js` — commits that JSON to a private repository through the GitHub
+  Contents API (read the current blob sha, then PUT the new content). A debounced
+  scheduler turns a burst of edits into one commit, runs in the background, and
+  logs failures instead of failing the request that triggered it.
+
+The backup is deliberately one-way and best-effort: the site never reads from
+GitHub, so a backup outage cannot take the archive offline.
+
+## Static assets and builds
+
+The SPA shell is served with the site name and a build id baked in, and the entry
+module is requested as `/js/app.js?v=<build>`. Anything that looks like a file
+and does not exist returns 404 rather than the HTML shell — serving HTML where
+JavaScript is expected breaks the page in a way that is hard to diagnose (and
+did, once). Development responses are `no-store`, so a cached module can never
+outlive the file it imports.
+
 ## Failure behaviour
 
 | Failure | Behaviour |

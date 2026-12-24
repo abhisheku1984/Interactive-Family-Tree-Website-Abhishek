@@ -14,6 +14,29 @@ import { renderHistory } from './pages/history.js';
 import { renderUpdate } from './pages/update.js';
 import { renderAdmin } from './pages/admin.js';
 
+/** Build id baked into the HTML by the server; used to detect stale tabs. */
+const PAGE_BUILD = (() => {
+  try {
+    return document.querySelector('meta[name="app-build"]')?.getAttribute('content') || '';
+  } catch {
+    return '';
+  }
+})();
+
+/** A tab left open across a deploy keeps running the code it loaded. Say so. */
+function showBuildBanner(build) {
+  if (!build || document.getElementById('build-banner')) return;
+  document.body.append(
+    h(
+      'div',
+      { class: 'build-banner', id: 'build-banner', role: 'status' },
+      icon('refresh', { size: 15 }),
+      h('span', {}, 'A newer version of this site is available.'),
+      h('button', { class: 'btn btn--small btn--gold', type: 'button', onclick: () => window.location.reload() }, 'Reload'),
+    ),
+  );
+}
+
 const NAV = [
   { href: '/', label: 'Overview', patterns: ['/'] },
   { href: '/tree', label: 'Family tree', patterns: ['/tree'] },
@@ -120,6 +143,7 @@ function renderFooter() {
           { class: 'footer-note', style: { margin: 0 } },
           'A private archive maintained by the family. Records are published only after verification, and living family members are shown publicly only with consent.',
         ),
+        PAGE_BUILD ? h('p', { class: 'tiny muted', style: { margin: '6px 0 0' } }, `Build ${PAGE_BUILD}`) : null,
       ),
       h(
         'div',
@@ -229,6 +253,9 @@ async function boot() {
   setInterval(async () => {
     try {
       const revision = await api.revision();
+      if (revision.build && PAGE_BUILD && revision.build !== PAGE_BUILD) {
+        showBuildBanner(revision.build);
+      }
       if (state.meta && revision.revision !== state.meta.revision) {
         state.meta = { ...state.meta, revision: revision.revision, lastSyncedAt: revision.lastSyncedAt };
         toast('New family records are available. Reload the page to see them.', { type: 'info', timeout: 8000 });
