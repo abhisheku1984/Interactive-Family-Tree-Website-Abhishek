@@ -58,14 +58,16 @@ test('each person is attached to the father the chart shows', async () => {
     ['Ramdhani Upadhyay', 'Ramyad Upadhyay'],
     ['Gorakh Upadhyay', 'Ramyad Upadhyay'],
     ['Kuber Upadhyay', 'Ramyad Upadhyay'],
-    ['Bhardev Upadhyay', 'Ramdhani Upadhyay'],
-    ['Inderdey Upadhyay', 'Ramdhani Upadhyay'],
+    ['Bharmdev Upadhyay', 'Ramdhani Upadhyay'],
+    ['Inderdev Upadhyay', 'Ramdhani Upadhyay'],
     ['Ramshish Upadhyay', 'Ramdhani Upadhyay'],
-    ['Parasnath Upadhyay', 'Dashrath Upadhyay'],
-    ['Shivji Upadhyay', 'Dashrath Upadhyay'],
-    ['Ramakant Upadhyay', 'Dashrath Upadhyay'],
-    ['Thakur Ji Upadhyay', 'Bhardev Upadhyay'],
-    ['Narsingh Upadhyay', 'Bhardev Upadhyay'],
+    // The chart's right-hand group hangs from Kuber, not from Dashrath: the bar
+    // above Parasnath, Shivji and Ramakant starts under Kuber's box.
+    ['Parasnath Upadhyay', 'Kuber Upadhyay'],
+    ['Shivji Upadhyay', 'Kuber Upadhyay'],
+    ['Ramakant Upadhyay', 'Kuber Upadhyay'],
+    ['Thakur Ji Upadhyay', 'Bharmdev Upadhyay'],
+    ['Narsingh Upadhyay', 'Bharmdev Upadhyay'],
     ['Benkunth Nath Upadhyay', 'Ramshish Upadhyay'],
     ['Dhruv Upadhyay', 'Ramshish Upadhyay'],
     ['Rajendra Upadhyay', 'Ramshish Upadhyay'],
@@ -84,6 +86,17 @@ test('each person is attached to the father the chart shows', async () => {
 
   assert.equal(byName.get('Moti Upadhyay').fatherId, '', 'the top of the chart has no father');
   assert.equal(snapshot.records.filter((record) => !record.fatherId).length, 1, 'exactly one root');
+
+  // Dashrath is on the chart beside Ramyad, with no line beneath his box.
+  const childrenOfDashrath = snapshot.records.filter(
+    (record) => record.fatherId === byName.get('Dashrath Upadhyay').personId,
+  );
+  assert.deepEqual(childrenOfDashrath, [], 'Dashrath has no descendants drawn');
+
+  // Spelling matches the print.
+  for (const name of ['Bharmdev Upadhyay', 'Inderdev Upadhyay']) {
+    assert.ok(byName.has(name), `${name} is spelled as on the chart`);
+  }
 });
 
 test('the tree places them over five levels', async () => {
@@ -98,9 +111,9 @@ test('the tree places them over five levels', async () => {
     [
       [0, 1],
       [1, 2],
-      [2, 6],
+      [2, 3],
       [3, 6],
-      [4, 5],
+      [4, 8],
     ],
   );
 });
