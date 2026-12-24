@@ -6,7 +6,7 @@ import { setSessionToken } from './api.js';
 import { applySession, loadSession, state, subscribe, tierLabel } from './state.js';
 import { defineRoutes, installLinkHandler, render, navigate, activeRoutePattern } from './router.js';
 import { h, s, icon, toast, showModal, openInNewTabHint, isEmbedded } from './ui.js';
-import { renderHome } from './pages/home.js';
+import { renderGallery } from './pages/gallery.js';
 import { renderTree } from './pages/tree.js';
 import { renderMembers } from './pages/members.js';
 import { renderPerson } from './pages/person.js';
@@ -38,7 +38,7 @@ function showBuildBanner(build) {
 }
 
 const NAV = [
-  { href: '/', label: 'Overview', patterns: ['/'] },
+  { href: '/', label: 'Gallery', patterns: ['/'] },
   { href: '/tree', label: 'Family tree', patterns: ['/tree'] },
   { href: '/members', label: 'Members', patterns: ['/members', '/person/:personId'] },
   { href: '/history', label: 'History', patterns: ['/history'] },
@@ -223,7 +223,7 @@ function openUnlockModal() {
 async function boot() {
   defineRoutes(
     {
-      '/': renderHome,
+      '/': renderGallery,
       '/tree': renderTree,
       '/members': renderMembers,
       '/person/:personId': renderPerson,

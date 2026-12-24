@@ -86,7 +86,7 @@ before(async () => {
 
   // Expose the browser globals the app modules expect. Some (e.g. navigator)
   // are getter-only on globalThis in Node and must be redefined, not assigned.
-  for (const key of ['window', 'document', 'Node', 'Element', 'HTMLElement', 'CustomEvent', 'Event', 'KeyboardEvent', 'FormData']) {
+  for (const key of ['window', 'document', 'Node', 'Element', 'HTMLElement', 'CustomEvent', 'Event', 'KeyboardEvent', 'FormData', 'FileReader', 'File', 'Blob']) {
     Object.defineProperty(globalThis, key, { value: dom.window[key] ?? dom.window, configurable: true, writable: true });
   }
   globalThis.window.scrollTo = () => {};
@@ -124,14 +124,23 @@ test('the shell renders the brand and navigation', async () => {
   const brand = document.querySelector('.brand__name').textContent;
   assert.ok(brand.length > 0);
   const links = [...document.querySelectorAll('.site-nav a')].map((a) => a.textContent);
-  assert.deepEqual(links, ['Overview', 'Family tree', 'Members', 'History', 'Update info', 'Admin']);
+  assert.deepEqual(links, ['Gallery', 'Family tree', 'Members', 'History', 'Update info', 'Admin']);
+  assert.ok(!links.includes('Overview'), 'the overview page is gone, replaced by the gallery');
 });
 
-test('the home page renders statistics from the API', async () => {
-  await waitFor(() => document.querySelector('.hero h1'), { label: 'hero' });
-  assert.match(document.querySelector('.hero h1').textContent, /Shyam Lal|Family|Archive/i);
-  const stats = [...document.querySelectorAll('.stat__value')].map((node) => node.textContent);
-  assert.equal(stats[0], '5', 'five people are visible publicly (the private cousin is hidden)');
+test('the front page is the gallery, and says so when it is empty', async () => {
+  await waitFor(() => document.querySelector('.gallery-page'), { label: 'gallery page' });
+  assert.ok(!document.querySelector('.hero'), 'the statistics page no longer owns the front page');
+
+  const head = document.querySelector('.gallery-page__head');
+  assert.match(head.textContent, /From the family album/i);
+  assert.match(head.textContent, /pictures/i);
+
+  // Nothing has been uploaded yet: the page explains itself instead of hiding.
+  const empty = document.querySelector('.album-empty');
+  assert.ok(empty, 'an empty album still renders a page');
+  assert.match(empty.textContent, /No photographs yet/i);
+  assert.ok(empty.querySelector('a[href="/admin"]'), 'it points at the place photographs are added');
 });
 
 test('titles use the configured site name', async () => {
@@ -155,7 +164,7 @@ test('the local-storage note is shown instead of a sample-data warning', () => {
 });
 
 test('an empty archive renders the first-run screen, not a wall of zeroes', async () => {
-  const { emptyArchiveView } = await import('../web/js/pages/home.js');
+  const { emptyArchiveView } = await import('../web/js/pages/gallery.js');
   const view = emptyArchiveView({ siteName: 'The Rampur Family', formUrl: '' });
   assert.match(view.textContent, /The story of/);
   assert.match(view.textContent, /archive is empty/i);
@@ -468,17 +477,84 @@ test('an administrator can add a photo to the gallery and the overview shows it'
   const figure = await waitFor(() => document.querySelector('.album__item img'), { label: 'album photo' });
   assert.match(figure.getAttribute('src'), /^\/media\//);
   assert.equal(figure.getAttribute('loading'), 'lazy');
-  assert.match(document.querySelector('.album').textContent, /The old house at Pasarma/);
-  assert.match(document.querySelector('.album').textContent, /1974/);
+  assert.match(document.querySelector('.gallery-page').textContent, /The old house at Pasarma/);
+  assert.match(document.querySelector('.gallery-page').textContent, /1974/);
 
-  // Removing it takes the whole section away again: no empty gallery frame.
+  // Removing it leaves the page in place, saying the album is empty — the page
+  // never disappears, which is what made the gallery look broken before.
   await api.adminRemoveMedia(added.item.id);
   await navigate('/members');
   await navigate('/');
-  await waitFor(() => document.querySelector('.hero'), { label: 'overview' });
-  assert.ok(!document.querySelector('.album'), 'the gallery is hidden when there is nothing in it');
+  await waitFor(() => document.querySelector('.album-empty'), { label: 'empty album message' });
+  assert.ok(document.querySelector('.gallery-page'), 'the gallery page is still the front page');
+  assert.ok(!document.querySelector('.album__item'), 'and holds no pictures');
 
   // Back to the family tier for the tests that follow.
+  await api.logout();
+  const family = await api.unlockFamily('test-family-code');
+  applySession(family);
+});
+
+test('an administrator can drop several photographs at once and caption each one', async () => {
+  const { api } = await import('../web/js/api.js');
+  const { applySession } = await import('../web/js/state.js');
+  const { navigate } = await import('../web/js/router.js');
+
+  applySession(await api.loginAdmin('test-admin-password-123'));
+
+  await navigate('/');
+  await navigate('/admin');
+  await waitFor(() => document.querySelector('.admin-shell'), { label: 'admin dashboard' });
+  [...document.querySelectorAll('.admin-nav__item')].find((tab) => /Media/.test(tab.textContent)).click();
+
+  const drop = await waitFor(() => document.querySelector('.upload-drop'), { label: 'drop zone' });
+  assert.match(drop.textContent, /Drop photographs here/i);
+
+  const bytes = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0));
+  const house = new dom.window.File([bytes], 'house.png', { type: 'image/png' });
+  const wedding = new dom.window.File([bytes], 'wedding.png', { type: 'image/png' });
+
+  // Dropping a folder's worth of files queues every one of them.
+  const dropEvent = new dom.window.Event('drop', { bubbles: true, cancelable: true });
+  dropEvent.dataTransfer = { files: [house, wedding] };
+  drop.dispatchEvent(dropEvent);
+
+  const queueRows = () => [...document.querySelectorAll('.upload-queue .upload-row')];
+  await waitFor(() => queueRows().length === 2, { label: 'two queued photographs' });
+
+  // Each picture carries its own caption and year.
+  const caption = queueRows()[0].querySelector('input[aria-label^="Caption for"]');
+  caption.value = 'The old house at Pasarma';
+  caption.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+  const year = queueRows()[0].querySelector('input[aria-label^="Year for"]');
+  year.value = '1974';
+  year.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+
+  [...document.querySelectorAll('button')].find((node) => /Upload all/i.test(node.textContent)).click();
+
+  // The panel refreshes itself when the queue empties, so the proof is the
+  // server's answer, not the row that has just been re-rendered away.
+  await waitFor(async () => (await api.media()).items.length === 2, { label: 'both photographs uploaded' });
+
+  const gallery = await api.media();
+  assert.equal(gallery.items.length, 2, 'both photographs reached the album');
+  const captioned = gallery.items.find((item) => item.caption === 'The old house at Pasarma');
+  assert.ok(captioned, 'the caption travelled with the right picture');
+  assert.equal(captioned.year, '1974');
+
+  // The admin list now names both pictures.
+  await waitFor(() => /The old house at Pasarma/.test(document.querySelector('.admin-panel').textContent), {
+    label: 'the album list shows the caption',
+  });
+
+  // The front page shows both, without anyone reloading the site.
+  await navigate('/members');
+  await navigate('/');
+  await waitFor(() => document.querySelectorAll('.album__item').length === 2, { label: 'two pictures on the gallery page' });
+
+  // Leave the album empty again, and the family tier signed in, for the tests
+  // that follow.
+  for (const item of gallery.items) await api.adminRemoveMedia(item.id);
   await api.logout();
   const family = await api.unlockFamily('test-family-code');
   applySession(family);
@@ -496,9 +572,14 @@ test('the admin dashboard opens and renders every tab after signing in', async (
   await navigate('/admin');
   await waitFor(() => document.querySelector('.admin-shell'), { label: 'admin dashboard' });
 
+  // The dashboard remembers the last tab used, so start from the Overview.
+  [...document.querySelectorAll('.admin-nav__item')].find((tab) => /Overview/.test(tab.textContent)).click();
+  await waitFor(() => document.querySelector('.admin-panel').textContent.includes('Total records'), {
+    label: 'overview tab',
+  });
+
   const main = document.querySelector('main');
   assert.ok(!/Administrator sign-in/.test(main.textContent), 'the login screen must be gone');
-  assert.ok(main.textContent.includes('Total records'));
 
   // Each tab renders without throwing, including on the seeded records.
   const tabs = [...document.querySelectorAll('.admin-nav__item')];

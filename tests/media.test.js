@@ -24,6 +24,7 @@ process.env.SECURE_COOKIES = 'false';
 process.env.SHEETS_CACHE_TTL_SECONDS = '0';
 process.env.MEDIA_DIR = mediaDir;
 process.env.MEDIA_MAX_KB = '1024'; // 1 MB, the smallest the config allows
+process.env.MEDIA_MAX_ITEMS = '2'; // small enough to reach in a test
 
 const HEADERS = ['Full Name', 'Person ID', 'Status', 'Privacy Setting', 'Consent to Publish'];
 const SEED = {
@@ -171,6 +172,18 @@ test('a video is accepted and marked as one', async () => {
   assert.equal(added.status, 201);
   assert.equal(added.json.item.kind, 'video');
   assert.match(added.json.item.url, /\.mp4$/);
+});
+
+test('the album refuses more than the configured number of items', async () => {
+  const response = await json(
+    await call('/api/admin/media', {
+      method: 'POST',
+      body: upload({ filename: 'second-house.png' }),
+      headers: { 'x-csrf-token': csrf },
+    }),
+  );
+  assert.equal(response.status, 400);
+  assert.match(response.json.error.message, /album is full/i);
 });
 
 test('anything that is not a photo or a video is refused', async () => {
