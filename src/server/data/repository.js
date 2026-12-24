@@ -499,14 +499,13 @@ export function createRepository({ cfg = config, adapter } = {}) {
   function publicMeta(snapshot) {
     return {
       ...snapshot.meta,
-      site: { name: config.site.name, familyName: config.site.familyName, googleFormUrl: config.site.googleFormUrl },
+      site: { name: config.site.name, familyName: config.site.familyName },
       lastSyncedAt: snapshot.meta.fetchedAt,
       stale: Boolean(snapshot.stale),
       configured: {
         familyAccess: Boolean(config.auth.familyAccessCode),
         admin: Boolean(config.auth.adminPassword || config.auth.adminPasswordHash),
         writeBack: Boolean(snapshot.meta.writeBack),
-        googleForm: Boolean(config.site.googleFormUrl),
       },
     };
   }

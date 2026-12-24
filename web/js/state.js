@@ -2,7 +2,7 @@
  * Shared client state: the current access tier, CSRF token and site metadata.
  * Server responses are the source of truth; this only mirrors them.
  */
-import { api, setCsrfToken } from './api.js';
+import { api, setCsrfToken, setSessionToken, restoreSessionToken } from './api.js';
 import { setSiteName } from './ui.js';
 
 const listeners = new Set();
@@ -25,6 +25,7 @@ function emit() {
 }
 
 export async function loadSession() {
+  const hadToken = Boolean(restoreSessionToken());
   try {
     const session = await api.session();
     state.tier = session.tier || 'public';
@@ -32,6 +33,8 @@ export async function loadSession() {
     state.csrfToken = session.csrfToken || null;
     state.capabilities = session.capabilities || state.capabilities;
     setCsrfToken(state.csrfToken);
+    // A stored token the server no longer accepts is worse than none.
+    if (hadToken && session.tier === 'public') setSessionToken(null);
     emit();
   } catch {
     // Not fatal: the site still works at the public tier.
@@ -46,6 +49,8 @@ export function applySession(payload) {
   state.role = payload.role || null;
   state.csrfToken = payload.csrfToken || null;
   setCsrfToken(state.csrfToken);
+  if (payload.sessionToken) setSessionToken(payload.sessionToken);
+  if (state.tier === 'public') setSessionToken(null);
   emit();
 }
 

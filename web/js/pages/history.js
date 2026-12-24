@@ -74,7 +74,7 @@ export async function renderHistory({ main }) {
           children: h(
             'p',
             { class: 'small muted', style: { margin: '4px 0 0' } },
-            'If you know a story, a date or a photograph that is missing, submit an update through the family form — an administrator will review it before it is published.',
+            'If you know a story, a date or a photograph that is missing, add it through Update info — changes appear as soon as they are saved.',
           ),
         }),
       ),

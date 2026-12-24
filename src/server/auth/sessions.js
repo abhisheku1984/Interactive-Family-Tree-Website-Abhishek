@@ -69,13 +69,34 @@ export function parseCookies(header) {
   return out;
 }
 
-export function serializeCookie(name, value, { maxAgeSeconds, secure, sameSite = 'Strict', path = '/' } = {}) {
+/**
+ * Decide cookie attributes for one request.
+ *
+ * Browsers refuse `SameSite=None` without `Secure`, and they drop `SameSite=Strict`
+ * cookies entirely when the page is embedded in another site (which is exactly
+ * how hosted preview panes work). 'auto' therefore means: over HTTPS use
+ * None+Secure so an embedded session survives; over plain HTTP use Lax.
+ */
+export function resolveCookiePolicy({ configured = 'auto', isSecureRequest = false, forceSecure = false } = {}) {
+  const secure = forceSecure || isSecureRequest;
+  let sameSite;
+  if (configured === 'auto') {
+    sameSite = secure ? 'None' : 'Lax';
+  } else {
+    sameSite = configured[0].toUpperCase() + configured.slice(1).toLowerCase();
+  }
+  // A None cookie without Secure is rejected outright; degrade instead.
+  if (sameSite === 'None' && !secure) sameSite = 'Lax';
+  return { secure, sameSite };
+}
+
+export function serializeCookie(name, value, { maxAgeSeconds, secure, sameSite = 'Lax', path = '/' } = {}) {
   const parts = [`${name}=${encodeURIComponent(value)}`, `Path=${path}`, `HttpOnly`, `SameSite=${sameSite}`];
   if (typeof maxAgeSeconds === 'number') parts.push(`Max-Age=${Math.max(0, Math.floor(maxAgeSeconds))}`);
   if (secure) parts.push('Secure');
   return parts.join('; ');
 }
 
-export function clearCookie(name, { secure, path = '/' } = {}) {
-  return serializeCookie(name, '', { maxAgeSeconds: 0, secure, path });
+export function clearCookie(name, { secure, sameSite = 'Lax', path = '/' } = {}) {
+  return serializeCookie(name, '', { maxAgeSeconds: 0, secure, sameSite, path });
 }

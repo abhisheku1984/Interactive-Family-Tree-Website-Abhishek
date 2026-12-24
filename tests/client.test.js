@@ -21,9 +21,8 @@ process.env.FAMILY_ACCESS_CODE = 'test-family-code';
 process.env.SESSION_SECRET = 'test-session-secret-that-is-long-enough';
 process.env.SECURE_COOKIES = 'false';
 process.env.SHEETS_CACHE_TTL_SECONDS = '0';
-process.env.GOOGLE_FORM_URL = 'https://forms.example.com/family';
-process.env.SITE_NAME = 'The Rampur Family';
-process.env.FAMILY_NAME = 'Rampur · Sitapur · Hyderabad';
+process.env.SITE_NAME = 'The Pasarma Upadhyay Family';
+process.env.FAMILY_NAME = 'Pasarma, Gopalganj, Bihar';
 
 const HEADERS = ['Full Name', "Father's Person ID", "Mother's Person ID", 'Person ID', 'Status', 'Privacy Setting', 'Consent to Publish', 'Date of Birth', 'Ancestral Village', 'Profession', 'Biography'];
 const rows = [
@@ -134,12 +133,16 @@ test('the home page renders statistics from the API', async () => {
 });
 
 test('titles use the configured site name', async () => {
-  await waitFor(() => document.title.includes('The Rampur Family'), { label: 'site title' });
+  await waitFor(() => document.title.includes('The Pasarma Upadhyay Family'), { label: 'site title' });
   const { pageTitle } = await import('../web/js/ui.js');
   pageTitle('Members');
-  assert.equal(document.title, 'Members · The Rampur Family');
+  assert.equal(document.title, 'Members · The Pasarma Upadhyay Family');
   pageTitle('');
-  assert.equal(document.title, 'The Rampur Family');
+  assert.equal(document.title, 'The Pasarma Upadhyay Family');
+
+  const brand = document.querySelector('.brand__name').textContent;
+  assert.equal(brand, 'The Pasarma Upadhyay Family');
+  assert.match(document.querySelector('.brand__sub').textContent, /Gopalganj/);
 });
 
 test('the local-storage note is shown instead of a sample-data warning', () => {
@@ -246,6 +249,38 @@ test('a family member can edit a record from the update page', async () => {
   const { api: apiAfter } = await import('../web/js/api.js');
   const fresh = await apiAfter.person('FAM-000005');
   assert.equal(fresh.person.profession, 'Architect');
+});
+
+test('the admin dashboard opens and renders every tab after signing in', async () => {
+  const { api } = await import('../web/js/api.js');
+  const { applySession } = await import('../web/js/state.js');
+  const { navigate } = await import('../web/js/router.js');
+
+  const payload = await api.loginAdmin('test-admin-password-123');
+  assert.equal(payload.tier, 'admin');
+  applySession(payload);
+
+  await navigate('/admin');
+  await waitFor(() => document.querySelector('.admin-shell'), { label: 'admin dashboard' });
+
+  const main = document.querySelector('main');
+  assert.ok(!/Administrator sign-in/.test(main.textContent), 'the login screen must be gone');
+  assert.ok(main.textContent.includes('Total records'));
+
+  // Each tab renders without throwing, including on the seeded records.
+  const tabs = [...document.querySelectorAll('.admin-nav__item')];
+  assert.equal(tabs.length, 5);
+  for (const tab of tabs) {
+    tab.click();
+    await waitFor(() => document.querySelector('.admin-panel'), { label: `panel for ${tab.textContent}` });
+  }
+
+  // Sign back out to the family tier and leave /admin so the next test's
+  // navigation actually re-renders.
+  await api.logout();
+  const family = await api.unlockFamily('test-family-code');
+  applySession(family);
+  await navigate('/');
 });
 
 test('the admin page asks for a password when not signed in', async () => {

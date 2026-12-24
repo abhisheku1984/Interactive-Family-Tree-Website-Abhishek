@@ -1,6 +1,6 @@
 import { api } from '../api.js';
 import { applySession, loadSession, rememberMeta, state } from '../state.js';
-import { h, spinner, errorState, pageTitle, icon, avatar, badge, toast, showModal, confirmDialog, statusBadge, visibilityBadge, debounce } from '../ui.js';
+import { h, spinner, errorState, pageTitle, icon, avatar, badge, toast, showModal, confirmDialog, statusBadge, visibilityBadge, debounce, openInNewTabHint, isEmbedded } from '../ui.js';
 import { sectionHead, statBlock, callout, generationLabel } from '../components/cards.js';
 
 let activeTab = 'overview';
@@ -150,6 +150,15 @@ function loginView(main) {
         try {
           const payload = await api.loginAdmin(passwordInput.value);
           applySession(payload);
+          // Make sure the session is actually honoured before showing a
+          // dashboard that would fail on every request.
+          await loadSession();
+          if (state.tier !== 'admin') {
+            const message = isEmbedded()
+              ? 'Signed in, but this embedded preview is blocking the session cookie. Use “Open in a new tab”, then sign in there.'
+              : 'Signed in, but the browser did not keep the session. Allow cookies for this site and try again.';
+            throw new Error(message);
+          }
           toast('Signed in as administrator.', { type: 'success' });
           await renderAdmin({ main });
         } catch (error) {
@@ -167,6 +176,7 @@ function loginView(main) {
     errorNode,
     button,
     h('p', { class: 'tiny muted', style: { margin: 0 } }, 'Sessions expire automatically. Sign-ins are rate limited.'),
+    openInNewTabHint({ message: 'Signing in from an embedded preview can be blocked by cookie settings.' }),
   );
 
   passwordInput.id = 'admin-password';

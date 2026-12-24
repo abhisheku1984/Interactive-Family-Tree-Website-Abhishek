@@ -13,6 +13,39 @@ export class ApiError extends Error {
 }
 
 let csrfToken = null;
+let sessionToken = null;
+
+const TOKEN_KEY = 'ft_session_token';
+
+/**
+ * Sessions normally travel in an HttpOnly cookie. When the site is embedded in
+ * another site (preview panes) browsers may refuse that cookie altogether, so
+ * the token returned by a successful sign-in is also kept in memory — and in
+ * sessionStorage, best effort — and sent back as a header.
+ */
+export function setSessionToken(token) {
+  sessionToken = token || null;
+  try {
+    if (sessionToken) window.sessionStorage.setItem(TOKEN_KEY, sessionToken);
+    else window.sessionStorage.removeItem(TOKEN_KEY);
+  } catch {
+    // Storage can be blocked in an embedded context; memory still works.
+  }
+}
+
+export function getSessionToken() {
+  return sessionToken;
+}
+
+export function restoreSessionToken() {
+  if (sessionToken) return sessionToken;
+  try {
+    sessionToken = window.sessionStorage.getItem(TOKEN_KEY) || null;
+  } catch {
+    sessionToken = null;
+  }
+  return sessionToken;
+}
 
 export function setCsrfToken(token) {
   csrfToken = token || null;
@@ -34,6 +67,9 @@ async function request(path, { method = 'GET', body, headers = {} } = {}) {
   }
   if (csrfToken && method !== 'GET') {
     init.headers['x-csrf-token'] = csrfToken;
+  }
+  if (sessionToken) {
+    init.headers['x-session-token'] = sessionToken;
   }
 
   let response;

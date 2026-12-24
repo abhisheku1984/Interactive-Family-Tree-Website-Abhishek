@@ -1315,3 +1315,19 @@ table.data .num { font-variant-numeric: tabular-nums; color: var(--muted); }
 
 /* empty-archive prompt */
 .empty-cta { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: 18px; }
+
+/* embedded-preview escape hatch */
+.embed-hint {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--ivory-deep);
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.embed-hint svg { color: var(--amber); flex: none; }
+.embed-hint span { flex: 1 1 200px; }

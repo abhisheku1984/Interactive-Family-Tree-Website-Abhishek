@@ -96,6 +96,22 @@ the site at the sheet, run *Assign missing IDs* in `/admin`, done.
 The website's update page writes to whichever store is configured. Nothing else
 changes.
 
+## Naming your archive
+
+Two environment variables set everything you see:
+
+```bash
+SITE_NAME=The Pasarma Upadhyay Family
+FAMILY_NAME=Pasarma, Gopalganj, Bihar
+```
+
+`SITE_NAME` is the title, the header brand and the browser tab; `FAMILY_NAME`
+sits under it in the header. Restart after changing them.
+
+There is **no Google Form to maintain**: the site *is* the form. Everything a
+relative would submit through a Form is entered on **Update info** instead, and
+lands in the archive immediately.
+
 ## What you get
 
 | Area | Details |
@@ -128,8 +144,18 @@ Details: **[docs/PRIVACY.md](docs/PRIVACY.md)**.
 * **Family members** unlock editing with `FAMILY_ACCESS_CODE`.
 * **Administrators** sign in with `ADMIN_PASSWORD` (or a scrypt
   `ADMIN_PASSWORD_HASH` from `npm run hash-password -- "passphrase"`).
-* Sessions are HMAC-signed `HttpOnly`, `SameSite=Strict` cookies with an expiry.
-* Every write requires an `X-CSRF-Token` header matching the signed session.
+* Sessions are HMAC-signed `HttpOnly` cookies with an expiry.
+* **Embedded contexts work.** Over HTTPS the cookie is issued `SameSite=None;
+  Secure` (`COOKIE_SAME_SITE=auto`), because a `Strict` cookie is silently
+  dropped when the site is shown inside another site — that made sign-in look
+  successful while every request stayed anonymous. Over plain HTTP it stays
+  `Lax`.
+* **Cookie-less fallback.** Browsers that block third-party cookies outright
+  still work: the sign-in response also returns a session token, the SPA keeps
+  it in memory (and `sessionStorage`) and sends it as `x-session-token`. If even
+  that is blocked, the sign-in dialogs offer **Open in a new tab**.
+* Every write requires an `X-CSRF-Token` header matching the signed session, so
+  a cross-site request cannot mutate the archive.
 * Sign-in attempts are limited to 8 per 15 minutes per IP; contributions to 30
   per hour per IP.
 

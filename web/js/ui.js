@@ -310,3 +310,31 @@ export function pageTitle(title) {
   currentTitle = title || '';
   document.title = currentTitle ? `${currentTitle} · ${siteName}` : siteName;
 }
+
+/**
+ * True when the site is running inside another page (a preview pane, an
+ * embed). Browsers increasingly block the cookies those contexts need, so the
+ * UI offers a way out instead of failing silently.
+ */
+export function isEmbedded() {
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
+}
+
+export function openInNewTabHint({ message = 'If signing in does not stick, this embedded preview is blocking the session cookie.' } = {}) {
+  if (!isEmbedded()) return null;
+  return h(
+    'div',
+    { class: 'embed-hint' },
+    icon('alert', { size: 16 }),
+    h('span', {}, message),
+    h(
+      'a',
+      { class: 'btn btn--ghost btn--small', href: window.location.href, target: '_blank', rel: 'noopener' },
+      'Open in a new tab',
+    ),
+  );
+}

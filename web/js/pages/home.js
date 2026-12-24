@@ -18,13 +18,12 @@ export async function renderHome({ main }) {
   rememberMeta(data.meta);
 
   const siteName = data.meta?.site?.name || 'Our Family Heritage';
-  const formUrl = data.meta?.site?.googleFormUrl || '';
   const stats = data.stats;
 
   // An empty archive is not an error: it is the first-run experience. Point
   // people at the update page instead of showing a wall of zeroes.
   if (!stats.people) {
-    main.replaceChildren(emptyArchiveView({ siteName, formUrl }));
+    main.replaceChildren(emptyArchiveView({ siteName }));
     return;
   }
 
@@ -206,7 +205,7 @@ export async function renderHome({ main }) {
  * First-run screen: there are no records yet. Explains the three steps and
  * sends people to the update page rather than a blank tree.
  */
-export function emptyArchiveView({ siteName, formUrl }) {
+export function emptyArchiveView({ siteName }) {
   const steps = [
     {
       title: 'Add yourself',
@@ -239,7 +238,7 @@ export function emptyArchiveView({ siteName, formUrl }) {
         'div',
         { class: 'empty-cta' },
         h('a', { class: 'btn btn--gold', href: '/update' }, icon('edit', { size: 16 }), 'Add the first family member'),
-        formUrl ? h('a', { class: 'btn btn--ghost', href: formUrl, target: '_blank', rel: 'noopener' }, 'Use the family form') : null,
+        h('a', { class: 'btn btn--ghost', href: '/update?mode=new' }, 'Add someone you remember'),
       ),
     ),
     h(

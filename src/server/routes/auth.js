@@ -4,7 +4,7 @@ import { asyncHandler } from '../middleware.js';
 import { logger } from '../lib/logger.js';
 import { createRateLimiter } from '../lib/rateLimit.js';
 import { verifyAdminPassword, safeEqual } from '../auth/passwords.js';
-import { createSession, serializeCookie, clearCookie } from '../auth/sessions.js';
+import { createSession, serializeCookie, clearCookie, resolveCookiePolicy } from '../auth/sessions.js';
 import { TIERS } from '../data/privacy.js';
 
 export function createAuthRouter() {
@@ -14,10 +14,25 @@ export function createAuthRouter() {
     maxAttempts: config.limits.loginMaxAttempts,
   });
 
-  const cookieOptions = () => ({
-    maxAgeSeconds: config.auth.sessionTtlHours * 3600,
-    secure: config.auth.secureCookies,
-  });
+  function requestIsSecure(req) {
+    if (req.secure) return true;
+    const proto = req.get('x-forwarded-proto');
+    return proto ? proto.split(',')[0].trim() === 'https' : false;
+  }
+
+  /** Cookie attributes for this request (see resolveCookiePolicy). */
+  function cookieOptions(req) {
+    const policy = resolveCookiePolicy({
+      configured: config.auth.sameSite,
+      isSecureRequest: requestIsSecure(req),
+      forceSecure: config.auth.secureCookies,
+    });
+    return {
+      maxAgeSeconds: config.auth.sessionTtlHours * 3600,
+      secure: policy.secure,
+      sameSite: policy.sameSite,
+    };
+  }
 
   function clientKey(req, scope) {
     const forwarded = req.get('x-forwarded-for');
@@ -39,6 +54,8 @@ export function createAuthRouter() {
   router.get('/session', (req, res) => {
     res.json({
       tier: req.tier,
+      // Echoed so a cookie-less client can keep using the session it holds.
+      tokenActive: Boolean(req.session),
       role: req.session?.role ?? null,
       csrfToken: req.session?.csrf ?? null,
       expiresAt: req.session?.exp ?? null,
@@ -77,9 +94,15 @@ export function createAuthRouter() {
         secret: config.auth.sessionSecret,
         ttlHours: config.auth.sessionTtlHours,
       });
-      res.setHeader('Set-Cookie', serializeCookie(config.auth.cookieName, token, cookieOptions()));
+      res.setHeader('Set-Cookie', serializeCookie(config.auth.cookieName, token, cookieOptions(req)));
       logger.info('Family member unlocked family tier');
-      res.json({ tier: TIERS.family, role: payload.role, csrfToken: payload.csrf, expiresAt: payload.exp });
+      res.json({
+        tier: TIERS.family,
+        role: payload.role,
+        csrfToken: payload.csrf,
+        expiresAt: payload.exp,
+        sessionToken: token,
+      });
     }),
   );
 
@@ -109,14 +132,24 @@ export function createAuthRouter() {
         secret: config.auth.sessionSecret,
         ttlHours: config.auth.sessionTtlHours,
       });
-      res.setHeader('Set-Cookie', serializeCookie(config.auth.cookieName, token, cookieOptions()));
+      res.setHeader('Set-Cookie', serializeCookie(config.auth.cookieName, token, cookieOptions(req)));
       logger.info('Admin signed in');
-      res.json({ tier: TIERS.admin, role: payload.role, csrfToken: payload.csrf, expiresAt: payload.exp });
+      res.json({
+        tier: TIERS.admin,
+        role: payload.role,
+        csrfToken: payload.csrf,
+        expiresAt: payload.exp,
+        sessionToken: token,
+      });
     }),
   );
 
   router.post('/logout', (req, res) => {
-    res.setHeader('Set-Cookie', clearCookie(config.auth.cookieName, { secure: config.auth.secureCookies }));
+    const options = cookieOptions(req);
+    res.setHeader(
+      'Set-Cookie',
+      clearCookie(config.auth.cookieName, { secure: options.secure, sameSite: options.sameSite }),
+    );
     res.json({ tier: TIERS.public });
   });
 

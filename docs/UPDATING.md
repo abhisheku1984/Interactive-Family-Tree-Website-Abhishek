@@ -16,6 +16,10 @@ who has used the page before. Your browser remembers it for a few hours.
 You can always browse the public tree without the code — the code is only needed
 to *change* something.
 
+> If the code is accepted but the page still asks for it, the site is probably
+> running inside an embedded preview that blocks cookies. Press **Open in a new
+> tab** (shown in the dialog) and try again there.
+
 ## 3. Choose what you are doing
 
 **Update an existing record** — search for the person (name, village or

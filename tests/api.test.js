@@ -53,7 +53,6 @@ process.env.FAMILY_ACCESS_CODE = 'test-family-code';
 process.env.SESSION_SECRET = 'test-session-secret-that-is-long-enough';
 process.env.SECURE_COOKIES = 'false';
 process.env.SHEETS_CACHE_TTL_SECONDS = '0';
-process.env.GOOGLE_FORM_URL = 'https://forms.example.com/family';
 
 let server;
 let base;
@@ -472,4 +471,61 @@ test('the merged duplicate stays retired even after a contribution', async () =>
   const tree = await call('/api/tree');
   const duplicates = tree.json.nodes.filter((node) => node.personId === 'FAM-000009');
   assert.equal(duplicates.length, 0);
+});
+
+test('a session works without cookies when the token is sent as a header', async () => {
+  // Some embedded contexts block cookies entirely. The SPA then keeps the
+  // token in memory and sends it explicitly.
+  const login = await fetch(`${base}/api/auth/family`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ code: 'test-family-code' }),
+  });
+  const payload = await login.json();
+  assert.ok(payload.sessionToken, 'the sign-in response carries the token');
+  assert.equal(payload.tier, 'family');
+
+  const capabilities = await fetch(`${base}/api/contribute/capabilities`, {
+    headers: { 'x-session-token': payload.sessionToken },
+  });
+  assert.equal((await capabilities.json()).canEdit, true);
+
+  const write = await fetch(`${base}/api/contribute`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-session-token': payload.sessionToken,
+      'x-csrf-token': payload.csrfToken,
+    },
+    body: JSON.stringify({ kind: 'update', personId: 'FAM-000002', fields: { profession: 'Teacher' } }),
+  });
+  assert.equal(write.status, 200);
+
+  const after = await fetch(`${base}/api/person/FAM-000002`, {
+    headers: { 'x-session-token': payload.sessionToken },
+  });
+  assert.equal((await after.json()).person.profession, 'Teacher');
+
+  // A forged token is simply ignored: the request falls back to visitor.
+  const forged = await fetch(`${base}/api/contribute/capabilities`, {
+    headers: { 'x-session-token': 'not.a.real.token' },
+  });
+  assert.equal((await forged.json()).canEdit, false);
+});
+
+test('a header session still needs the CSRF token to write', async () => {
+  const login = await fetch(`${base}/api/auth/family`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ code: 'test-family-code' }),
+  });
+  const payload = await login.json();
+
+  const write = await fetch(`${base}/api/contribute`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-session-token': payload.sessionToken },
+    body: JSON.stringify({ kind: 'update', personId: 'FAM-000002', fields: { profession: 'Nope' } }),
+  });
+  assert.equal(write.status, 403);
+  assert.equal((await write.json()).error.code, 'csrf_failed');
 });

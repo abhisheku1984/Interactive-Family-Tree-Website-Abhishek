@@ -2,9 +2,10 @@
  * Application shell: header, footer, routing and the family-access unlock flow.
  */
 import { api } from './api.js';
+import { setSessionToken } from './api.js';
 import { applySession, loadSession, state, subscribe, tierLabel } from './state.js';
 import { defineRoutes, installLinkHandler, render, navigate, activeRoutePattern } from './router.js';
-import { h, s, icon, toast, showModal } from './ui.js';
+import { h, s, icon, toast, showModal, openInNewTabHint, isEmbedded } from './ui.js';
 import { renderHome } from './pages/home.js';
 import { renderTree } from './pages/tree.js';
 import { renderMembers } from './pages/members.js';
@@ -62,6 +63,7 @@ function renderHeader() {
           type: 'button',
           onclick: async () => {
             await api.logout();
+            setSessionToken(null);
             await loadSession();
             toast('Signed out — browsing as a visitor.', { type: 'success' });
             render({ scroll: false });
@@ -138,6 +140,22 @@ function renderFooter() {
   );
 }
 
+/**
+ * After signing in, ask the server who we are. If the answer is still
+ * "visitor", the cookie (and header token) did not stick — say so plainly
+ * instead of leaving a page that silently fails to save.
+ */
+async function verifySessionStuck(expectedTier, errorNode) {
+  await loadSession();
+  if (state.tier === expectedTier) return true;
+  const message = isEmbedded()
+    ? 'Signed in, but this embedded preview is blocking the session cookie. Open the site in a new tab and sign in there.'
+    : 'Signed in, but the browser did not keep the session. Check that cookies are allowed for this site.';
+  if (errorNode) errorNode.textContent = message;
+  toast(message, { type: 'error', timeout: 9000 });
+  return false;
+}
+
 function openUnlockModal() {
   const input = h('input', { class: 'input', type: 'password', autocomplete: 'off', placeholder: 'Family access code', 'aria-label': 'Family access code' });
   const errorNode = h('p', { class: 'field-error', role: 'alert' });
@@ -150,6 +168,7 @@ function openUnlockModal() {
       h('p', { class: 'small muted', style: { margin: 0 } }, 'Records marked family-only are visible to relatives who have the family access code. Ask a family administrator if you do not have it.'),
       h('div', { class: 'field' }, h('label', {}, 'Access code'), input),
       errorNode,
+      openInNewTabHint({ message: 'If the code is accepted but nothing unlocks, the embedded preview is blocking cookies.' }),
     ),
     actions: [
       h('button', { class: 'btn btn--ghost btn--small', onclick: close }, 'Cancel'),
@@ -163,6 +182,8 @@ function openUnlockModal() {
               applySession(payload);
               close();
               toast('Family access unlocked for this session.', { type: 'success' });
+              // Confirm the session really is honoured before pretending it is.
+              await verifySessionStuck('family', errorNode);
               render({ scroll: false });
             } catch (error) {
               errorNode.textContent = error.message;

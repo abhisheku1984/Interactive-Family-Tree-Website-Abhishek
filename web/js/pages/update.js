@@ -5,7 +5,7 @@
  * Saving writes straight to the archive, and the site shows the change on the
  * next request — no import, no waiting for a spreadsheet sync.
  */
-import { h, avatar, icon, pageTitle, toast, emptyState } from '../ui.js';
+import { h, avatar, icon, pageTitle, toast, emptyState, openInNewTabHint } from '../ui.js';
 import { sectionHead, callout } from '../components/cards.js';
 import {
   field,
@@ -137,6 +137,7 @@ export async function renderUpdate({ main, search }) {
             ),
             h('a', { class: 'btn btn--ghost', href: '/admin' }, 'Administrator sign-in'),
           ),
+          openInNewTabHint({ message: 'If the code is accepted but the page still asks for it, the embedded preview is blocking cookies.' }),
         ),
       ),
     );

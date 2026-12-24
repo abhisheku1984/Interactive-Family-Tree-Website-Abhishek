@@ -89,8 +89,15 @@ it if it circulates too widely.**
 
 ## Sessions and credentials
 
-* Admin and family sessions are HMAC-signed cookies: `HttpOnly`, `SameSite=Strict`,
-  `Secure` when `SECURE_COOKIES=true`, with an expiry (`SESSION_TTL_HOURS`, default 12).
+* Admin and family sessions are HMAC-signed cookies: `HttpOnly`, with an expiry
+  (`SESSION_TTL_HOURS`, default 12). Over HTTPS the cookie is issued
+  `SameSite=None; Secure` so the site still works when embedded in another page;
+  over HTTP it is `SameSite=Lax`.
+* CSRF protection does not rely on the cookie alone: every write must carry an
+  `X-CSRF-Token` header that matches the signed session.
+* Where a browser blocks the cookie entirely, the SPA holds the same token in
+  memory (and `sessionStorage`) and sends it as `x-session-token`. Nothing is
+  stored in `localStorage`, and the token dies with the tab or the expiry.
 * The cookie holds only `{role, issued-at, expiry, csrf}` — no personal data.
 * Admin writes require an `X-CSRF-Token` header matching the signed session, so a
   cross-site request cannot mutate the sheet.

@@ -50,8 +50,12 @@ export function attachSession() {
     req.tier = TIERS.public;
     req.session = null;
 
-    const cookies = parseCookies(req.headers.cookie);
-    const token = cookies[config.auth.cookieName];
+    // The cookie is the normal path. A header token exists for embedded
+    // contexts where browsers block third-party cookies outright: the SPA keeps
+    // the token in memory and sends it explicitly.
+    const headerToken = req.get('x-session-token');
+    const cookies = headerToken ? {} : parseCookies(req.headers.cookie);
+    const token = headerToken || cookies[config.auth.cookieName];
     if (token) {
       const payload = verifySession(token, { secret: config.auth.sessionSecret });
       if (payload) {

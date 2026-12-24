@@ -101,7 +101,6 @@ export const config = Object.freeze({
   site: Object.freeze({
     name: read('SITE_NAME', 'Our Family Heritage'),
     familyName: read('FAMILY_NAME', ''),
-    googleFormUrl: read('GOOGLE_FORM_URL', ''),
   }),
 
   sheets: Object.freeze({
@@ -132,6 +131,10 @@ export const config = Object.freeze({
     sessionTtlHours: Math.max(1, readInt('SESSION_TTL_HOURS', 12)),
     cookieName: read('SESSION_COOKIE_NAME', 'ft_session'),
     secureCookies: readBool('SECURE_COOKIES', isProduction),
+    // 'auto' = SameSite=None when served over HTTPS (required when the site is
+    // embedded in a preview pane or any other site), Lax over plain HTTP.
+    // Override with COOKIE_SAME_SITE=lax|strict|none.
+    sameSite: (read('COOKIE_SAME_SITE', 'auto') || 'auto').toLowerCase(),
   }),
 
   limits: Object.freeze({
