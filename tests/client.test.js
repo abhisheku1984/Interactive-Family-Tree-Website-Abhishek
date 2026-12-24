@@ -432,7 +432,7 @@ test('an administrator can rearrange the boxes on the tree page', async () => {
   const right = [...document.querySelectorAll('.tree-arrange__nudge button')].find((node) => /Right/i.test(node.textContent));
   assert.ok(right, 'the selected box can be nudged right');
   right.click();
-  await waitFor(() => /saved/i.test(document.querySelector('.tree-arrange__note').textContent), { label: 'arrangement saved' });
+  await waitFor(() => /^Arrangement saved\.$/.test(document.querySelector('.tree-arrange__note').textContent.trim()), { label: 'arrangement saved' });
 
   const after = await api.tree();
   const orders = Object.fromEntries(after.nodes.map((node) => [node.personId, node.treeOrder]));
