@@ -1,4 +1,5 @@
 import express from 'express';
+import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT_DIR, config } from './config.js';
 import {
@@ -53,12 +54,24 @@ export function createApp({ repo }) {
     }),
   );
 
+  // Serve the SPA shell with the configured site name already in <title>, so
+  // the tab, bookmarks and link previews are right before any script runs.
+  const shellPath = path.join(webRoot, 'index.html');
+  let shellCache = null;
+  const shellHtml = () => {
+    if (shellCache === null) {
+      const escape = (value) => String(value).replace(/[&<>"]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[char]);
+      shellCache = fs
+        .readFileSync(shellPath, 'utf8')
+        .replace(/<title>[^<]*<\/title>/, `<title>${escape(config.site.name)}</title>`);
+    }
+    return shellCache;
+  };
+
   app.get('*', (req, res, next) => {
     if (req.path.startsWith('/api/')) return next();
     res.setHeader('Cache-Control', 'no-cache');
-    res.sendFile(path.join(webRoot, 'index.html'), (error) => {
-      if (error) next(error);
-    });
+    res.type('html').send(shellHtml());
   });
 
   app.use(errorHandler());

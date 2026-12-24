@@ -50,6 +50,7 @@ process.env.SHEETS_MODE = 'emulator';
 process.env.EMULATOR_DATA_FILE = dataFile;
 process.env.ADMIN_PASSWORD = 'test-admin-password-123';
 process.env.FAMILY_ACCESS_CODE = 'test-family-code';
+process.env.SITE_NAME = 'The Rampur Family';
 process.env.SESSION_SECRET = 'test-session-secret-that-is-long-enough';
 process.env.SECURE_COOKIES = 'false';
 process.env.SHEETS_CACHE_TTL_SECONDS = '0';
@@ -528,4 +529,11 @@ test('a header session still needs the CSRF token to write', async () => {
   });
   assert.equal(write.status, 403);
   assert.equal((await write.json()).error.code, 'csrf_failed');
+});
+
+test('the served HTML already carries the configured site name', async () => {
+  const response = await fetch(`${base}/`);
+  const html = await response.text();
+  assert.match(html, /<title>The Rampur Family<\/title>/);
+  assert.match(html, /id="main"/, 'the SPA shell is still served');
 });
