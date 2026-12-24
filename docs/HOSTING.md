@@ -72,6 +72,12 @@ ephemeral: every deploy, restart or idle wake-up starts with an empty
   `/opt/render/project/src/data` survives deploys, then restore your backup once
   with `npm run restore -- <file>`.
 
+**Waiting changes are on that disk too.** With approval on (the default), a
+relative's edit sits in `data/pending.json` until you accept it. A redeploy that
+wipes the disk loses it — they simply send it again — and `npm run backup` copies
+the file into `backups/pending-<date>.json` so it can be kept. Approve the queue
+before you redeploy and there is nothing to lose.
+
 **Photos are on the same disk.** Anything added through **Admin → Media** lands
 in `data/media/`, so it is wiped by the same deploy that empties the archive. A
 Google Sheet keeps the people, but it cannot hold a photograph: the gallery needs

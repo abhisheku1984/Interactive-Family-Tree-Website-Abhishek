@@ -95,7 +95,15 @@ export async function backup({ archive, to = null, now = new Date(), mediaDir: g
     }
   }
 
-  return { target, peopleCount, mediaDir, mediaCount };
+  // A change someone sent and nobody has approved yet is not family history, but
+  // it is somebody's work: keep it with the copy if it is there.
+  let reviewFile = null;
+  if (await exists(config.contributions.reviewFile)) {
+    reviewFile = path.join(dir, `pending-${stamp(now)}.json`);
+    await copyFile(config.contributions.reviewFile, reviewFile);
+  }
+
+  return { target, peopleCount, mediaDir, mediaCount, reviewFile };
 }
 
 export async function restore({ archive, from } = {}) {
@@ -134,9 +142,10 @@ async function main(argv) {
   if (command === 'backup') {
     const toIndex = rest.indexOf('--to');
     const to = toIndex === -1 ? null : path.resolve(rest[toIndex + 1] ?? '');
-    const { target, peopleCount, mediaDir, mediaCount } = await backup({ archive, to });
+    const { target, peopleCount, mediaDir, mediaCount, reviewFile } = await backup({ archive, to });
     console.log(`Copied ${peopleCount} people to ${target}`);
     if (mediaDir) console.log(`Copied ${mediaCount} photos and videos to ${mediaDir}`);
+    if (reviewFile) console.log(`Copied the changes still waiting for approval to ${reviewFile}`);
     console.log('Keep that file somewhere that survives this machine — your Google Drive or a private repo.');
     return;
   }

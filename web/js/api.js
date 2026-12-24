@@ -159,6 +159,10 @@ export const api = {
 
   adminImport: (archive) => request('/api/admin/import', { method: 'POST', body: { archive } }),
 
+  adminPending: () => request('/api/admin/pending'),
+  adminApprovePending: (id) => request(`/api/admin/pending/${encodeURIComponent(id)}/approve`, { method: 'POST', body: {} }),
+  adminDiscardPending: (id) => request(`/api/admin/pending/${encodeURIComponent(id)}/discard`, { method: 'POST', body: {} }),
+
   adminAddMedia: (payload) => request('/api/admin/media', { method: 'POST', body: payload }),
   adminRemoveMedia: (id) => request(`/api/admin/media/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 

@@ -974,7 +974,33 @@ export function createRepository({ cfg = config, adapter } = {}) {
     return writes;
   }
 
-  async function contribute({ personId = null, fields = {}, kind = null } = {}) {
+  /**
+   * What a set of submitted values would change on a record.
+   *
+   * Only the fields that really differ are listed, so the administrator sees a
+   * typo fix as one line rather than a wall of unchanged values. Spouse lists
+   * are compared as sets because the archive writes them comma-joined.
+   */
+  function describeChanges(record, toApply) {
+    const changes = [];
+    for (const [field, value] of Object.entries(toApply)) {
+      const next = Array.isArray(value) ? value.join(', ') : String(value ?? '');
+      const current = record
+        ? Array.isArray(record[field])
+          ? record[field].join(', ')
+          : String(record[field] ?? '')
+        : '';
+      const same =
+        field === 'spouseIds'
+          ? current.split(',').map((id) => id.trim()).filter(Boolean).sort().join('|') ===
+            next.split(',').map((id) => id.trim()).filter(Boolean).sort().join('|')
+          : current.trim() === next.trim();
+      if (!same) changes.push({ field, from: current, to: next });
+    }
+    return changes;
+  }
+
+  async function contribute({ personId = null, fields = {}, kind = null, publish = null } = {}) {
     if (!fields || typeof fields !== 'object' || Array.isArray(fields)) {
       throw contributionError('Send { fields: { ... } }.');
     }
@@ -1009,19 +1035,35 @@ export function createRepository({ cfg = config, adapter } = {}) {
 
     const now = new Date().toISOString();
 
+    // Publishing can be forced by an administrator approving a held change, or
+    // withheld so a family member's edit waits for that approval.
+    const publishNow = publish === null ? config.contributions.autoVerify : Boolean(publish);
+
     if (mode === 'update') {
       const record = requireRecord(snapshot, personId);
       const { cells, skipped } = contributionCells(snapshot, toApply);
 
+      if (!publishNow) {
+        // Nothing is written: the live record stays exactly as it is, public and
+        // visible, while the proposal waits on the administrator's desk.
+        const changes = describeChanges(record, toApply);
+        if (!changes.length) {
+          throw new AppError(400, 'nothing_changed', 'Nothing was different from the record already on the site, so there is nothing to approve.');
+        }
+        return {
+          ok: true,
+          kind: 'update',
+          personId: record.personId,
+          staged: true,
+          changes,
+          skipped,
+          verification: 'pending',
+        };
+      }
+
       // Stamp the edit time when the table has a column for it.
       const updatedAtIndex = snapshot.fields.people.get('updatedAt');
       if (updatedAtIndex !== undefined) cells.push({ field: 'updatedAt', columnIndex: updatedAtIndex, value: now });
-
-      // Optionally send the record back for verification.
-      if (!config.contributions.autoVerify) {
-        const statusIndex = snapshot.fields.people.get('status');
-        if (statusIndex !== undefined) cells.push({ field: 'status', columnIndex: statusIndex, value: 'Pending' });
-      }
 
       // A field with no matching column would otherwise be dropped silently,
       // which looks like a successful save to the contributor.
@@ -1062,7 +1104,7 @@ export function createRepository({ cfg = config, adapter } = {}) {
         personId: record.personId,
         fields: cells.map((cell) => cell.field).filter((field) => field !== 'updatedAt'),
         skipped,
-        verification: config.contributions.autoVerify ? 'published' : 'pending',
+        verification: 'published',
       };
     }
 
@@ -1072,10 +1114,27 @@ export function createRepository({ cfg = config, adapter } = {}) {
       throw contributionError('A full name is required to add a new family member.', { field: 'fullName' });
     }
 
+    if (!publishNow) {
+      // A new person is not created until the administrator says yes: nothing
+      // half-formed appears in the tree or the directory in the meantime.
+      const changes = Object.entries(toApply)
+        .filter(([, value]) => String(value ?? '').trim() !== '')
+        .map(([field, value]) => ({ field, from: '', to: String(value) }));
+      return {
+        ok: true,
+        kind: 'create',
+        personId: null,
+        staged: true,
+        changes,
+        skipped: [],
+        verification: 'pending',
+      };
+    }
+
     const defaults = {
       visibility: toApply.visibility || 'family',
       consentGiven: toApply.consentGiven ?? 'No',
-      status: config.contributions.autoVerify ? 'Verified' : 'Pending',
+      status: 'Verified',
     };
 
     const values = {
@@ -1134,7 +1193,7 @@ export function createRepository({ cfg = config, adapter } = {}) {
       fields: Object.keys(values).filter((field) => field !== 'personId'),
       skipped,
       visibility: defaults.visibility,
-      verification: config.contributions.autoVerify ? 'published' : 'pending',
+      verification: 'published',
     };
   }
 

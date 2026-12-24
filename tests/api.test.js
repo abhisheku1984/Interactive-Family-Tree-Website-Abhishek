@@ -48,6 +48,8 @@ const SEED = {
 
 process.env.NODE_ENV = 'test';
 process.env.SHEETS_MODE = 'emulator';
+// These suites cover the publish-immediately path; approval has its own file.
+process.env.CONTRIBUTIONS_AUTO_VERIFY = 'true';
 process.env.EMULATOR_DATA_FILE = dataFile;
 process.env.ADMIN_PASSWORD = 'test-admin-password-123';
 process.env.FAMILY_ACCESS_CODE = 'test-family-code';

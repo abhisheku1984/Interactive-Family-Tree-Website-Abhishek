@@ -53,6 +53,76 @@ function lifespan(person) {
   return died ? `${born} – ${died}` : `b. ${born}`;
 }
 
+/**
+ * "Sent for approval" — the screen a relative sees instead of a redirect.
+ *
+ * Nothing has been written: the proposal is waiting for the administrator, and
+ * the site still shows the record as it was. Saying so plainly is the whole
+ * point of the screen, so the change is listed back to them.
+ */
+export function pendingThanks({ result, person = null, isNew = false } = {}) {
+  const changes = Array.isArray(result?.changes) ? result.changes : [];
+  const whose = isNew ? 'the new person' : person ? `the record for ${displayName(person)}` : 'the record';
+
+  return h(
+    'div',
+    { class: 'container', style: { paddingTop: '40px', maxWidth: '760px' } },
+    h(
+      'div',
+      { class: 'card card--raised stack' },
+      h(
+        'div',
+        { class: 'state', style: { padding: '8px 0 0' } },
+        h('div', { class: 'state__icon', style: { color: 'var(--sage)' } }, icon('check', { size: 44 })),
+        h('h2', { style: { margin: 0 } }, 'Thank you — this is with the family administrator'),
+        h(
+          'p',
+          { class: 'muted', style: { maxWidth: '60ch' } },
+          `Your change to ${whose} has been sent for approval. Nothing has changed on the site yet: once the administrator confirms it, everyone sees it.`,
+        ),
+      ),
+      changes.length
+        ? h(
+            'div',
+            { class: 'diff-table' },
+            changes.map((change) =>
+              h(
+                'div',
+                { class: 'diff-row' },
+                h('div', { class: 'diff-row__field' }, change.field),
+                h(
+                  'div',
+                  { class: 'diff-row__values' },
+                  change.from
+                    ? h(
+                        'span',
+                        {},
+                        h('span', { class: 'diff-row__from' }, change.from),
+                        h('span', { class: 'diff-row__arrow', 'aria-hidden': 'true' }, '→'),
+                        h('span', { class: 'diff-row__to' }, change.to || '(empty)'),
+                      )
+                    : h('span', { class: 'diff-row__to' }, change.to || '(empty)'),
+                ),
+              ),
+            ),
+          )
+        : null,
+      h(
+        'div',
+        { class: 'toolbar' },
+        h('a', { class: 'btn btn--gold', href: '/update' }, 'Send another change'),
+        h('a', { class: 'btn btn--ghost', href: '/tree' }, 'Back to the family tree'),
+        h('a', { class: 'btn btn--ghost', href: '/' }, 'Open the gallery'),
+      ),
+      h(
+        'p',
+        { class: 'small muted', style: { margin: 0 } },
+        'If it is urgent, tell the family administrator directly — they will see your request in Admin → Approvals.',
+      ),
+    ),
+  );
+}
+
 function personOption(person) {
   const years = lifespan(person);
   return { value: person.personId, label: years ? `${displayName(person)} (${years})` : displayName(person) };
@@ -302,7 +372,20 @@ export async function renderUpdate({ main, search }) {
     const isNew = !person;
     const spouses = new Set(person?.spouseIds || []);
     const errors = h('div', { class: 'field-error', role: 'alert' });
-    const submit = h('button', { class: 'btn btn--gold', type: 'submit' }, icon('check', { size: 15 }), isNew ? 'Add this person' : 'Save changes');
+    // On when the site holds changes for approval — but an administrator is the
+    // approver, so their own edit goes straight in and the box is not offered.
+    const held = Boolean(caps && caps.autoVerify === false && caps.tier !== 'admin');
+    const submit = h(
+      'button',
+      { class: 'btn btn--gold', type: 'submit' },
+      icon(held ? 'shield' : 'check', { size: 15 }),
+      held ? (isNew ? 'Send for approval' : 'Send for approval') : isNew ? 'Add this person' : 'Save changes',
+    );
+    // With approval switched on the administrator sees who asked, so the box is
+    // only offered when it is actually used for something.
+    const senderInput = caps?.askName
+      ? textInput({ name: 'submittedBy', placeholder: 'e.g. Mohan Upadhyay', maxLength: 80, autocomplete: 'name' })
+      : null;
 
     const pickOptions = [
       { value: '', label: 'Not recorded' },
@@ -839,7 +922,20 @@ export async function renderUpdate({ main, search }) {
               payload.kind = 'create';
             }
 
+            if (senderInput && senderInput.value.trim()) payload.submittedBy = senderInput.value.trim();
+
             const result = await api.contribute(payload);
+
+            // Held for approval: nothing is on the site yet, so say exactly that
+            // instead of pretending the record was saved.
+            if (result.staged) {
+              main.replaceChildren(
+                pendingThanks({ result, person, isNew }),
+              );
+              window.scrollTo({ top: 0 });
+              return;
+            }
+
             toast(
               isNew ? 'Added. Opening the new record…' : 'Saved — the record is updated.',
               { type: 'success' },
@@ -983,6 +1079,18 @@ export async function renderUpdate({ main, search }) {
           ],
         }),
       ),
+      senderInput
+        ? h(
+            'div',
+            { class: 'card' },
+            formSection({
+              title: 'Who is sending this?',
+              description:
+                'Your change is not published yet: it goes to the family administrator, who approves it. Leaving your name helps them know who to ask.',
+              children: [field({ label: 'Your name (optional)', control: senderInput })],
+            }),
+          )
+        : null,
       errors,
       h(
         'div',
@@ -1049,7 +1157,10 @@ export async function renderUpdate({ main, search }) {
         eyebrow: 'Contribute',
         title: 'Update family information',
         level: 1,
-        description: 'Correct a record or add someone who is missing. Changes appear on the site straight away.',
+        description:
+          caps && caps.autoVerify === false
+            ? 'Correct a record or add someone who is missing. Your change goes to the family administrator, and appears on the site once they approve it.'
+            : 'Correct a record or add someone who is missing. Changes appear on the site straight away.',
       }),
       h('div', { class: 'stack', style: { gap: '18px' } }, tabs, panel),
     ),

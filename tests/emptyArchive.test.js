@@ -13,6 +13,9 @@ const dataFile = path.join(tmpDir, 'family.json');
 
 process.env.NODE_ENV = 'test';
 process.env.SHEETS_MODE = 'local';
+// This file covers a first-run site publishing straight away.
+process.env.CONTRIBUTIONS_AUTO_VERIFY = 'true';
+process.env.REVIEW_FILE = path.join(tmpDir, 'pending.json');
 process.env.LOCAL_DATA_FILE = dataFile;
 process.env.ADMIN_PASSWORD = 'test-admin-password-123';
 process.env.FAMILY_ACCESS_CODE = 'test-family-code';
