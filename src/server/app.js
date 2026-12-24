@@ -19,7 +19,9 @@ import { createStatusRouter } from './routes/status.js';
 import { createClientLogRouter } from './routes/clientLog.js';
 import { createGithubBackup, createBackupScheduler } from './lib/github.js';
 import { createMediaStore } from './media.js';
+import { createReviewStore } from './review.js';
 import { createMediaAdminRouter, createMediaFileRouter, createMediaPublicRouter } from './routes/media.js';
+import { createReviewAdminRouter } from './routes/review.js';
 
 /**
  * Build the Express application. Kept separate from server.js so tests can
@@ -65,6 +67,13 @@ export function createApp({ repo }) {
   // untouched gallery costs nothing on disk.
   const media = config.media.enabled ? createMediaStore({ dir: config.media.dir, maxBytes: config.media.maxBytes, maxItems: config.media.maxItems }) : null;
 
+  // Held changes, when approval is switched on. Without the queue a relative's
+  // edit would either publish itself or vanish, so the store always exists.
+  const review = config.contributions.enabled
+    ? createReviewStore({ file: config.contributions.reviewFile, maxItems: config.contributions.reviewLimit })
+    : null;
+  app.locals.review = review;
+
   app.disable('x-powered-by');
   // Behind the preview proxy / a load balancer, so rate limiting sees real IPs.
   app.set('trust proxy', 1);
@@ -107,7 +116,8 @@ export function createApp({ repo }) {
   app.use('/api', createPublicRouter(repo));
   app.use('/api', createMediaPublicRouter(media));
   app.use('/api/admin', createMediaAdminRouter(media));
-  app.use('/api', createContributeRouter(repo, { backups }));
+  app.use('/api/admin', createReviewAdminRouter(repo, review));
+  app.use('/api', createContributeRouter(repo, { backups, review }));
   app.use('/api/admin', createAdminRouter(repo));
 
   app.use('/api', notFoundHandler());

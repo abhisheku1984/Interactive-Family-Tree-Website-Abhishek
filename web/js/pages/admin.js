@@ -27,6 +27,10 @@ export async function renderAdmin({ main }) {
   cachedData = data;
   rememberMeta(data.meta);
 
+  // How many changes are waiting to be approved, for the tab badge. A failure
+  // here must not stop the dashboard loading.
+  const waiting = await api.adminPending().then((payload) => payload.count).catch(() => null);
+
   const panel = h('div', { class: 'admin-panel' });
   const nav = h('nav', { class: 'admin-nav', 'aria-label': 'Admin sections' });
 
@@ -35,6 +39,7 @@ export async function renderAdmin({ main }) {
     { id: 'records', label: 'Records', count: data.records.length },
     { id: 'issues', label: 'Issues', count: data.issues.filter((issue) => issue.level !== 'info').length },
     { id: 'duplicates', label: 'Duplicates', count: data.duplicateCandidates.length },
+    { id: 'approvals', label: 'Approvals', count: waiting ?? undefined },
     { id: 'media', label: 'Media' },
     { id: 'setup', label: 'Setup' },
   ];
@@ -184,11 +189,230 @@ function loginView(main) {
   return h('div', { class: 'container' }, form);
 }
 
+/** Field names as a person reads them, for the approval list. */
+const FIELD_LABELS = {
+  fullName: 'Name',
+  nickname: 'Also known as',
+  gender: 'Gender',
+  dateOfBirth: 'Date of birth',
+  dateOfDeath: 'Date of death',
+  isDeceased: 'Deceased',
+  birthplace: 'Birthplace',
+  ancestralVillage: 'Ancestral village',
+  education: 'Education',
+  profession: 'Profession',
+  familyBackground: 'Family background',
+  biography: 'Biography',
+  historicalNotes: 'Historical notes',
+  fatherId: 'Father',
+  motherId: 'Mother',
+  spouseIds: 'Spouse',
+  familyBranchId: 'Branch',
+  visibility: 'Who can see this',
+  consentGiven: 'Consent to publish',
+  photoUrl: 'Photograph link',
+  email: 'Email',
+  phone: 'Phone',
+};
+
+function fieldLabel(field) {
+  return FIELD_LABELS[field] || field;
+}
+
+/**
+ * Changes a relative has sent and the administrator has not yet accepted.
+ *
+ * Nothing here is on the site: each row is a proposal, with the before → after
+ * of every field that actually differs. Approving writes it; discarding throws
+ * it away. The live record is untouched until one of those happens, so a
+ * correction can never take a person off the public site while it waits.
+ */
+function approvalsPanel(data, reload) {
+  const wrap = h('div', { class: 'stack', style: { gap: '12px' } }, h('span', { class: 'small muted' }, 'Loading waiting changes…'));
+
+  function nameFor(personId) {
+    const record = data.records.find((candidate) => candidate.personId === personId);
+    if (record) return record.fullName || personId;
+    return personId;
+  }
+
+  function when(iso) {
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return '';
+    return date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  }
+
+  function proposalCard(item) {
+    const isNewPerson = item.kind === 'create';
+    const proposedName = item.changes.find((change) => change.field === 'fullName')?.to || '';
+    const title = isNewPerson
+      ? `New person: ${proposedName || '(no name given)'}`
+      : nameFor(item.personId);
+
+    const rows = item.changes.map((change) =>
+      h(
+        'div',
+        { class: 'diff-row' },
+        h('div', { class: 'diff-row__field' }, fieldLabel(change.field)),
+        h(
+          'div',
+          { class: 'diff-row__values' },
+          isNewPerson || !change.from
+            ? h('span', { class: 'diff-row__to' }, change.to || '(empty)')
+            : h(
+                'span',
+                {},
+                h('span', { class: 'diff-row__from' }, change.from),
+                h('span', { class: 'diff-row__arrow', 'aria-hidden': 'true' }, '→'),
+                h('span', { class: 'diff-row__to' }, change.to || '(empty)'),
+              ),
+        ),
+      ),
+    );
+
+    const approve = h(
+      'button',
+      {
+        class: 'btn btn--gold btn--small',
+        type: 'button',
+        onclick: async (event) => {
+          const button = event.currentTarget;
+          button.disabled = true;
+          try {
+            await api.adminApprovePending(item.id);
+            toast(isNewPerson ? 'Person added to the archive.' : 'Change approved and published.', { type: 'success' });
+            await reload();
+          } catch (error) {
+            toast(error.message, { type: 'error' });
+            button.disabled = false;
+          }
+        },
+      },
+      icon('check', { size: 15 }),
+      isNewPerson ? 'Add this person' : 'Approve',
+    );
+
+    const discard = h(
+      'button',
+      {
+        class: 'btn btn--ghost btn--small',
+        type: 'button',
+        onclick: async (event) => {
+          const ok = await confirmDialog({
+            title: 'Discard this change?',
+            message: 'The proposal is deleted. The record stays exactly as it is on the site now.',
+            confirmLabel: 'Discard',
+            danger: true,
+          });
+          if (!ok) return;
+          const button = event.currentTarget;
+          button.disabled = true;
+          try {
+            await api.adminDiscardPending(item.id);
+            toast('Change discarded.', { type: 'success' });
+            await reload();
+          } catch (error) {
+            toast(error.message, { type: 'error' });
+            button.disabled = false;
+          }
+        },
+      },
+      'Discard',
+    );
+
+    return h(
+      'div',
+      { class: 'card stack', style: { gap: '10px' } },
+      h(
+        'div',
+        { class: 'toolbar', style: { justifyContent: 'space-between', alignItems: 'baseline' } },
+        h(
+          'div',
+          {},
+          h('h3', { style: { margin: 0 } }, title),
+          h(
+            'div',
+            { class: 'tiny muted' },
+            [
+              isNewPerson ? 'New person' : 'Change to an existing record',
+              item.submittedBy ? `sent by ${item.submittedBy}` : null,
+              when(item.submittedAt),
+            ]
+              .filter(Boolean)
+              .join(' · '),
+          ),
+        ),
+        item.personId && !isNewPerson ? h('span', { class: 'badge badge--ghost' }, item.personId) : null,
+      ),
+      h('div', { class: 'diff-table' }, rows),
+      item.note ? h('p', { class: 'small muted', style: { margin: 0 } }, `Note: ${item.note}`) : null,
+      h('div', { class: 'toolbar' }, approve, discard),
+    );
+  }
+
+  async function paint() {
+    let payload;
+    try {
+      payload = await api.adminPending();
+    } catch (error) {
+      wrap.replaceChildren(h('span', { class: 'field-error' }, error.message));
+      return;
+    }
+    if (!payload.enabled) {
+      wrap.replaceChildren(
+        h(
+          'p',
+          { class: 'muted' },
+          'Approvals are not switched on for this site: family edits publish immediately. Set CONTRIBUTIONS_AUTO_VERIFY=false to hold them here first.',
+        ),
+      );
+      return;
+    }
+    if (!payload.items.length) {
+      wrap.replaceChildren(
+        h(
+          'div',
+          { class: 'album-empty' },
+          h('div', { class: 'album-empty__mark' }, icon('check', { size: 24 })),
+          h('h2', {}, 'Nothing waiting'),
+          h('p', { class: 'muted' }, 'When a relative sends a change, it appears here for you to approve — nothing reaches the site until you do.'),
+        ),
+      );
+      return;
+    }
+    wrap.replaceChildren(
+      h(
+        'p',
+        { class: 'small muted', style: { margin: 0 } },
+        `${payload.count} ${payload.count === 1 ? 'change is' : 'changes are'} waiting. The site still shows the current records.`,
+      ),
+      ...payload.items.map(proposalCard),
+    );
+  }
+
+  paint();
+
+  return [
+    h(
+      'div',
+      { class: 'card stack' },
+      h('h3', {}, 'Waiting for your approval'),
+      h(
+        'p',
+        { class: 'small muted', style: { margin: 0 } },
+        'Relatives edit with the family code; their changes wait here instead of going live. Approve to publish, or discard to leave the record as it is.',
+      ),
+    ),
+    wrap,
+  ];
+}
+
 function panelFor(tab, data, reload) {
   if (tab === 'overview') return overviewPanel(data);
   if (tab === 'records') return recordsPanel(data, reload);
   if (tab === 'issues') return issuesPanel(data);
   if (tab === 'duplicates') return duplicatesPanel(data, reload);
+  if (tab === 'approvals') return approvalsPanel(data, reload);
   if (tab === 'media') return mediaPanel(reload);
   if (tab === 'setup') return setupPanel(data, reload);
   return [];

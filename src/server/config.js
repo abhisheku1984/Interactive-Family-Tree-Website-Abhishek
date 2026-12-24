@@ -154,10 +154,14 @@ export const config = Object.freeze({
   contributions: Object.freeze({
     enabled: readBool('CONTRIBUTIONS_ENABLED', true),
     requireFamilyCode: readBool('CONTRIBUTIONS_REQUIRE_FAMILY_CODE', true),
-    // true = a family member's edit is live immediately.
-    // false = edits are written as Pending for an administrator to approve.
-    autoVerify: readBool('CONTRIBUTIONS_AUTO_VERIFY', true),
+    // false (the default) = a family member's edit waits in the approval queue
+    // and the site keeps showing the current record until the administrator
+    // accepts it. true = edits are live the moment they are saved.
+    autoVerify: readBool('CONTRIBUTIONS_AUTO_VERIFY', false),
     perHour: Math.max(1, readInt('CONTRIBUTIONS_PER_HOUR', 30)),
+    // Where held changes wait. Beside the archive, never inside it.
+    reviewFile: path.resolve(ROOT_DIR, read('REVIEW_FILE', './data/pending.json')),
+    reviewLimit: Math.max(1, readInt('REVIEW_MAX_ITEMS', 500)),
   }),
 
   // Optional: commit a copy of the archive into a (private) GitHub repository.

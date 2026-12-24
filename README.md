@@ -57,7 +57,7 @@ that a member of the family entered.
 | **Who can use it** | Anyone with the family access code (and administrators). Visitors see a prompt explaining how to get the code. |
 | **Update an existing record** | Search the directory, pick the person, edit any field, save. Only the fields you actually change are written. |
 | **Add someone new** | Two steps. Step 1 asks who the person's parents and spouse are — each with a picker **and** an “add them by name” link; step 2 is the details. New records default to *family only* so nothing becomes public by accident. |
-| **What it changes** | The stored record — immediately. No approval step by default, no import, no waiting for a sync. |
+| **What it changes** | A relative's edit is **held for your approval** (the default): it lands in **Admin → Approvals**, and the site keeps showing the record as it is until you accept it. Set `CONTRIBUTIONS_AUTO_VERIFY=true` to publish immediately instead. |
 | **What it cannot change** | Person IDs and verification status; those stay with administrators. |
 | **Guardrails** | Family code required, CSRF-checked, rate limited per IP, every field validated server-side (dates, emails, phone numbers, photo URLs, existing person IDs only), and a field with no matching column is reported loudly instead of silently dropped. |
 
@@ -88,9 +88,44 @@ still be recorded and placed in the tree.
 
 Family members can also reach it from any profile page via **Update details**.
 
-Prefer an approval step? Set `CONTRIBUTIONS_AUTO_VERIFY=false`: edits are then
-written with `Status: Pending` and stay out of public view until an
-administrator verifies them in `/admin`.
+### Approval before publishing (the default)
+
+Nobody else needs the administrator password. A relative unlocks editing with the
+family code, makes the correction, and the change waits for you.
+
+**What the relative sees**
+
+1. They open **Update info** and correct their record (or add a person), as usual.
+2. A box asks **“Your name (optional)”** — so you know who to ask.
+3. The button says **Send for approval**. After they press it, a page says *“Thank
+   you — this is with the family administrator”* and lists what they proposed.
+   It says plainly that **nothing has changed on the site yet**.
+
+**What you see**
+
+1. **Admin → Approvals** — the tab carries a count, so a waiting change is never
+   missed.
+2. Each request shows the person, who sent it, when, and a **before → after** for
+   every field that actually differs — a typo fix is one line, not a wall of
+   unchanged values.
+3. **Approve** writes it, and it appears on the gallery, the tree, the directory
+   and the profile immediately. **Discard** deletes the proposal and leaves the
+   record exactly as it is.
+
+**While it waits, nothing disappears.** The record keeps its current values and
+stays public if it was public; the proposal lives in `data/pending.json`, not in
+the archive, so a waiting change can never damage a family record. A relative who
+edits a public person's biography no longer takes that person off the site by
+pressing Save.
+
+Two smaller rules follow from this:
+
+* A submission that changes nothing is refused with *“Nothing was different from
+  the record already on the site”* instead of queueing an empty request.
+* Your own edits, made while signed in as administrator, publish immediately —
+  you are the approver, so queueing them for yourself would be theatre.
+
+Want changes live instantly instead? `CONTRIBUTIONS_AUTO_VERIFY=true`.
 
 Prefer no access code? `CONTRIBUTIONS_REQUIRE_FAMILY_CODE=false` opens editing to
 anyone who finds the site — only do that on a private network.
@@ -142,7 +177,8 @@ npm run backup -- --to ~/Drive  # -> somewhere that survives this machine
 `backup` copies the archive file exactly as the server writes it — same rows,
 same IDs — and names it with the date. Photos and video uploaded through
 **Admin → Media** live beside it in `data/media/`, so the same command copies
-them into `backups/media-<date>/`. Put that copy somewhere outside the server:
+them into `backups/media-<date>/`, and any change still waiting for approval is
+copied as `backups/pending-<date>.json`. Put that copy somewhere outside the server:
 your own Google Drive, a private repository, a USB stick.
 
 To come back:
@@ -367,6 +403,8 @@ Details: **[docs/PRIVACY.md](docs/PRIVACY.md)**.
 | `POST` | `/api/admin/merge` | admin | Merge a duplicate |
 | `POST` | `/api/admin/assign-ids` | admin | Write derived IDs back |
 | `POST` · `DELETE` | `/api/admin/media` · `/api/admin/media/:id` | admin | Add or remove a photo/video (JSON, base64 body) |
+| `GET` | `/api/admin/pending` | admin | Changes waiting for approval |
+| `POST` | `/api/admin/pending/:id/approve` · `/discard` | admin | Publish or throw away a held change |
 
 Errors are always JSON: `{ "error": { "code": "...", "message": "...", "details": ... } }`.
 

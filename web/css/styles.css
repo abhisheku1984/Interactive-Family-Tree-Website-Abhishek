@@ -1662,3 +1662,38 @@ table.data .num { font-variant-numeric: tabular-nums; color: var(--muted); }
   .upload-row__thumb { width: 48px; height: 44px; }
   .upload-row__actions { grid-column: 1 / -1; justify-content: flex-end; }
 }
+
+/* ---- admin: changes waiting for approval --------------------------------- */
+.diff-table {
+  display: grid;
+  gap: 6px;
+  border-top: 1px solid var(--line-soft);
+  padding-top: 10px;
+}
+
+.diff-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 180px) minmax(0, 1fr);
+  gap: 10px;
+  align-items: baseline;
+  padding: 6px 0;
+  border-bottom: 1px dashed var(--line-soft);
+}
+
+.diff-row:last-child { border-bottom: 0; }
+
+.diff-row__field {
+  color: var(--muted);
+  font-size: 0.85rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.diff-row__values { overflow-wrap: anywhere; }
+.diff-row__from { color: var(--rose); text-decoration: line-through; }
+.diff-row__arrow { color: var(--muted); margin: 0 8px; }
+.diff-row__to { color: var(--sage); font-weight: 600; }
+
+@media (max-width: 560px) {
+  .diff-row { grid-template-columns: 1fr; gap: 2px; }
+}

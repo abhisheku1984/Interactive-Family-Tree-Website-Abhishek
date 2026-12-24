@@ -15,6 +15,8 @@ const dataFile = path.join(tmpDir, 'emulator.json');
 
 process.env.NODE_ENV = 'test';
 process.env.SHEETS_MODE = 'emulator';
+// These suites cover the publish-immediately path; approval has its own file.
+process.env.CONTRIBUTIONS_AUTO_VERIFY = 'true';
 process.env.EMULATOR_DATA_FILE = dataFile;
 process.env.ADMIN_PASSWORD = 'test-admin-password-123';
 process.env.FAMILY_ACCESS_CODE = 'test-family-code';
@@ -25,6 +27,7 @@ process.env.SITE_NAME = 'The Pasarma Upadhyay Family';
 process.env.FAMILY_NAME = 'Pasarma, Gopalganj, Bihar';
 // The gallery writes files: keep them in the test's temporary directory.
 process.env.MEDIA_DIR = path.join(tmpDir, 'media');
+process.env.REVIEW_FILE = path.join(tmpDir, 'pending.json');
 
 const HEADERS = ['Tree Order', 'Full Name', 'Gender', "Father's Person ID", "Mother's Person ID", "Spouse's Person ID", 'Person ID', 'Status', 'Privacy Setting', 'Consent to Publish', 'Date of Birth', 'Ancestral Village', 'Profession', 'Biography'];
 const rows = [
@@ -560,6 +563,108 @@ test('an administrator can drop several photographs at once and caption each one
   applySession(family);
 });
 
+test('a held change shows the thank-you screen instead of pretending it saved', async () => {
+  const { api } = await import('../web/js/api.js');
+  const { applySession } = await import('../web/js/state.js');
+  const { navigate } = await import('../web/js/router.js');
+
+  applySession(await api.unlockFamily('test-family-code'));
+  await navigate('/members');
+  await navigate('/update');
+  await waitFor(() => document.querySelector('.tabs'), { label: 'editor' });
+
+  [...document.querySelectorAll('.tab')].find((node) => /Add someone new/i.test(node.textContent)).click();
+  await waitFor(() => document.querySelector('select[name="fatherId"]'), { label: 'parents step' });
+  document.querySelector('select[name="fatherId"]').value = 'FAM-000005';
+  [...document.querySelectorAll('button')].find((node) => /Continue to this person/i.test(node.textContent)).click();
+  await waitFor(() => !document.querySelector('form input[name="fullName"]').closest('[hidden]'), { label: 'details revealed' });
+
+  // The site is holding changes for approval: the API answers "staged", nothing
+  // was written, and the page must say so rather than redirect to a record.
+  const original = api.contribute;
+  api.contribute = async () => ({
+    ok: true,
+    kind: 'create',
+    personId: null,
+    staged: true,
+    verification: 'pending',
+    changes: [
+      { field: 'fullName', from: '', to: 'Kamla Devi' },
+      { field: 'gender', from: '', to: 'female' },
+    ],
+    message: 'Thank you — this has gone to the family administrator.',
+  });
+  try {
+    const editForm = document.querySelector('form input[name="fullName"]').closest('form');
+    editForm.querySelector('input[name="fullName"]').value = 'Kamla Devi';
+    editForm.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
+
+    await waitFor(() => /with the family administrator/i.test(document.querySelector('main').textContent), {
+      label: 'thank-you screen',
+    });
+    const main = document.querySelector('main');
+    assert.match(main.textContent, /Nothing has changed on the site yet/i);
+    assert.match(main.textContent, /Kamla Devi/, 'the held change is read back to the sender');
+    assert.equal(window.location.pathname, '/update', 'nobody is sent to a record that was not written');
+  } finally {
+    api.contribute = original;
+  }
+});
+
+test('the administrator approves a waiting change from the Approvals tab', async () => {
+  const { api } = await import('../web/js/api.js');
+  const { applySession } = await import('../web/js/state.js');
+  const { navigate } = await import('../web/js/router.js');
+
+  // A proposal as the server would have written it while a relative waited.
+  const queueFile = path.join(tmpDir, 'pending.json');
+  fs.writeFileSync(
+    queueFile,
+    JSON.stringify({
+      items: [
+        {
+          id: 'abc123def456',
+          kind: 'update',
+          personId: 'FAM-000005',
+          changes: [{ field: 'profession', from: 'Developer', to: 'Civil engineer' }],
+          fields: { profession: 'Civil engineer' },
+          submittedBy: 'Mohan Upadhyay',
+          note: '',
+          submittedAt: new Date().toISOString(),
+        },
+      ],
+    }),
+  );
+
+  applySession(await api.loginAdmin('test-admin-password-123'));
+  await navigate('/tree');
+  await navigate('/admin');
+  await waitFor(() => document.querySelector('.admin-shell'), { label: 'admin dashboard' });
+
+  const approvalsTab = [...document.querySelectorAll('.admin-nav__item')].find((tab) => /Approvals/.test(tab.textContent));
+  assert.ok(approvalsTab, 'the dashboard has an Approvals tab');
+  assert.ok(/1/.test(approvalsTab.textContent), 'the tab counts what is waiting');
+  approvalsTab.click();
+
+  const card = await waitFor(() => document.querySelector('.diff-table'), { label: 'proposal diff' });
+  assert.match(card.textContent, /Profession/i);
+  assert.match(card.textContent, /Developer/);
+  assert.match(card.textContent, /Civil engineer/);
+  assert.match(document.querySelector('.admin-panel').textContent, /Mohan Upadhyay/, 'who sent it is shown');
+
+  [...document.querySelectorAll('.admin-panel button')].find((node) => /Approve/.test(node.textContent)).click();
+
+  await waitFor(async () => (await api.person('FAM-000005')).person.profession === 'Civil engineer', {
+    label: 'the approved change is live',
+  });
+  const pending = await api.adminPending();
+  assert.equal(pending.count, 0, 'the queue is empty once approved');
+
+  await api.logout();
+  const family = await api.unlockFamily('test-family-code');
+  applySession(family);
+});
+
 test('the admin dashboard opens and renders every tab after signing in', async () => {
   const { api } = await import('../web/js/api.js');
   const { applySession } = await import('../web/js/state.js');
@@ -585,7 +690,7 @@ test('the admin dashboard opens and renders every tab after signing in', async (
   const tabs = [...document.querySelectorAll('.admin-nav__item')];
   assert.deepEqual(
     tabs.map((tab) => tab.textContent.replace(/\d+$/, '').trim()),
-    ['Overview', 'Records', 'Issues', 'Duplicates', 'Media', 'Setup'],
+    ['Overview', 'Records', 'Issues', 'Duplicates', 'Approvals', 'Media', 'Setup'],
   );
   for (const tab of tabs) {
     tab.click();
