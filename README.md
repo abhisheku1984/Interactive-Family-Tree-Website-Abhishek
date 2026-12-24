@@ -166,6 +166,28 @@ There is **no Google Form to maintain**: the site *is* the form. Everything a
 relative would submit through a Form is entered on **Update info** instead, and
 lands in the archive immediately.
 
+## Getting it online
+
+GitHub Pages cannot host this site — it serves static files, and the Update-info
+page needs a Node server that can write a record. Pages publishes this README
+instead, which is why the site and the manual are different things.
+
+Where to run the real thing:
+
+| Goal | How | Lasting? |
+| --- | --- | --- |
+| Open the site from GitHub, now | **Code → Codespaces → Create codespace on main**, set three values in `.env`, `npm start`, open port 3000 | The codespace's own disk |
+| Send relatives a permanent link | Deploy the included `render.yaml` to [Render](https://render.com) — free tier, Node | Only with a Google Sheet or a paid disk |
+| Read the manual | GitHub Pages, already on | Not needed |
+
+The Free-plan warning is not red tape: a deploy or an idle wake-up starts with an
+empty `data/family.json`. Point `SHEETS_MODE=service-account` at a Google Sheet
+(**[docs/GOOGLE-SETUP.md](docs/GOOGLE-SETUP.md)**) so the records outlive the
+server, or add the disk block in `render.yaml` on a paid plan.
+
+Full walkthrough, with the exact clicks and the env values each host asks for:
+**[docs/HOSTING.md](docs/HOSTING.md)**.
+
 ## What you get
 
 | Area | Details |

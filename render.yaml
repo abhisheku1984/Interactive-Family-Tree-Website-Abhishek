@@ -1,0 +1,49 @@
+# Render blueprint — a permanent URL for the family site.
+#
+# GitHub Pages cannot run this app (it serves static files only), but Render can
+# run it straight from the repository. Import the repo at
+# https://dashboard.render.com/blueprints and this file is picked up.
+#
+# Read docs/HOSTING.md first: on the free plan the disk is ephemeral, so the
+# archive must live in a Google Sheet (SHEETS_MODE=service-account) or the disk
+# below must be added on a paid plan. Otherwise every deploy starts empty.
+
+services:
+  - type: web
+    name: pasarma-family-tree
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: SITE_NAME
+        value: The Pasarma Upadhyay Family
+      - key: FAMILY_NAME
+        value: Pasarma, Gopalganj, Bihar
+      # local = the JSON file on this server. Switch to service-account and set
+      # SPREADSHEET_ID if the archive should live in a Google Sheet instead.
+      - key: SHEETS_MODE
+        value: local
+      - key: LOCAL_DATA_FILE
+        value: ./data/family.json
+      - key: CONTRIBUTIONS_ENABLED
+        value: "true"
+      - key: CONTRIBUTIONS_REQUIRE_FAMILY_CODE
+        value: "true"
+      - key: CONTRIBUTIONS_AUTO_VERIFY
+        value: "true"
+      # Render asks for these on first deploy; they are never stored in Git.
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: FAMILY_ACCESS_CODE
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true
+    # Uncomment on a paid plan to keep the JSON archive across deploys.
+    # disk:
+    #   name: family-data
+    #   mountPath: /opt/render/project/src/data
+    #   sizeGB: 1
