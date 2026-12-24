@@ -119,6 +119,10 @@ export const api = {
   adminVerify: (personId, status) => request(`/api/admin/person/${encodeURIComponent(personId)}/verify`, { method: 'POST', body: { status } }),
   adminMerge: (primaryId, duplicateId) => request('/api/admin/merge', { method: 'POST', body: { primaryId, duplicateId } }),
   adminAssignIds: () => request('/api/admin/assign-ids', { method: 'POST' }),
+  adminTreeOrder(entries) {
+    return request('/api/admin/tree/order', { method: 'POST', body: { entries } });
+  },
+
   adminBackupStatus: () => request('/api/admin/backup/status'),
   adminBackupGithub: () => request('/api/admin/backup/github', { method: 'POST' }),
 };

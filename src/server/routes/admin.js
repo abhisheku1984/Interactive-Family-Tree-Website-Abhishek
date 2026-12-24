@@ -77,6 +77,17 @@ export function createAdminRouter(repo) {
     }),
   );
 
+  /** Save the tree's left-to-right arrangement (Arrange mode on /tree). */
+  router.post(
+    '/tree/order',
+    requireCsrf(),
+    asyncHandler(async (req, res) => {
+      const entries = req.body?.entries;
+      const result = await repo.setTreeOrder(entries);
+      res.json(result);
+    }),
+  );
+
   router.patch(
     '/person/:personId',
     requireCsrf(),

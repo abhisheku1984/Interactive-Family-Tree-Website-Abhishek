@@ -106,8 +106,25 @@ function orderUnits(units, edges, unitOfNode) {
 
   const generations = [...rows.keys()].sort((a, b) => a - b);
 
+  /** Lowest manual position in a unit, or null when nobody in it has one. */
+  const manualOrder = (unit) => {
+    const values = unit.members
+      .map((member) => member.treeOrder)
+      .filter((value) => Number.isFinite(value));
+    return values.length ? Math.min(...values) : null;
+  };
+
   for (const generation of generations) {
     rows.get(generation).sort((a, b) => {
+      // A person dragged into place keeps that place; everything else keeps the
+      // automatic order, so a partly arranged tree still reads sensibly.
+      const orderA = manualOrder(a);
+      const orderB = manualOrder(b);
+      if (orderA !== null || orderB !== null) {
+        if (orderA === null) return 1;
+        if (orderB === null) return -1;
+        if (orderA !== orderB) return orderA - orderB;
+      }
       const yearA = Math.min(...a.members.map((m) => birthYear(m) ?? 9999));
       const yearB = Math.min(...b.members.map((m) => birthYear(m) ?? 9999));
       if (yearA !== yearB) return yearA - yearB;

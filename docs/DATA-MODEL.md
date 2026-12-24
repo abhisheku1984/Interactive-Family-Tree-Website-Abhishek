@@ -39,7 +39,7 @@ The canonical column list used for local storage lives in
 `src/server/data/schema.js` (Timestamp, Full Name, Nickname, Gender, Date of
 Birth, Date of Death, Deceased, Photograph, Birthplace, Ancestral Village, Education,
 Profession, Family Background, Biography, Historical Information, Father's
-Person ID, Mother's Person ID, Spouse's Person ID, Branch, Person ID, Privacy
+Person ID, Mother's Person ID, Spouse's Person ID, Branch, Tree Order, Person ID, Privacy
 Setting, Consent to Publish, Email, Mobile Number, Status, Last Updated).
 
 `Deceased` matters for privacy, not for display: a person with no death date is
@@ -48,6 +48,12 @@ been recorded. Ancestors usually have no death date, so `Deceased: Yes` is what
 makes them visible. An older archive without that column can be brought up to
 date with `node scripts/add-columns.mjs`, which inserts any missing canonical
 column and pads the rows so existing values keep their positions.
+
+`Tree Order` is presentation only: a number decides where someone sits left to
+right inside their generation (lowest first), and a blank cell means "place me
+automatically". The tree page's **Arrange boxes** control writes it through
+`POST /api/admin/tree/order`; it never touches parentage, so no arrangement can
+move a person to a different generation.
 
 A Google Sheet only needs the columns you care about — but a field with no
 column cannot be saved from the website, and the API says so

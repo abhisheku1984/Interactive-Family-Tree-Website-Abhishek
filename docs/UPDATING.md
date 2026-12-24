@@ -80,6 +80,24 @@ Two extra rules that apply to everyone:
 If you are unsure, choose **Family only**. An administrator can widen it later,
 and it is much easier to publish a record than to un-publish one.
 
+## Arranging the tree (administrators)
+
+Signed-in administrators see **Arrange boxes** in the toolbar of the tree page.
+Turn it on, then either drag a box left or right, or select a box and press
+**← Left** / **Right →**. The order is saved immediately, so every visitor sees
+the new arrangement, and it survives a reload.
+
+Only the left-to-right order inside a generation changes. Which generation a
+person sits in comes from their parents, so it is never altered from here —
+fixing a wrong parent still belongs to the update form. **Reset arrangement**
+clears the stored order and lets the tree sort itself again (oldest first).
+
+Under the hood each person has a **Tree Order** column in the sheet. Leave it
+blank and that person is placed automatically; give it a number and that number
+decides the place within the row — the lowest number is furthest left. The tree
+page writes positions in tens so a box can later be dropped between two others.
+If an older archive has no such column yet, run `node scripts/add-columns.mjs`.
+
 ## Common questions
 
 **Someone is already listed twice.** Don't delete anything — tell an

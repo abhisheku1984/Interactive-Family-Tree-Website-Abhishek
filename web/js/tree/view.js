@@ -11,7 +11,7 @@ import { layoutTree, descendantsFrom, METRICS } from './layout.js';
 const MIN_SCALE = 0.22;
 const MAX_SCALE = 1.9;
 
-export function createTreeView(mount, { data, onSelect = () => {} }) {
+export function createTreeView(mount, { data, onSelect = () => {}, onReorder = null }) {
   const state = {
     nodes: data.nodes,
     edges: data.edges,
@@ -21,6 +21,7 @@ export function createTreeView(mount, { data, onSelect = () => {} }) {
     transform: { x: 0, y: 0, scale: 1 },
     layout: null,
     selectedId: null,
+    arranging: false,
   };
 
   const viewport = h('div', { class: 'tree-viewport', role: 'application', 'aria-label': 'Interactive family tree. Drag to pan, scroll to zoom.' });
@@ -305,6 +306,86 @@ export function createTreeView(mount, { data, onSelect = () => {} }) {
     return matches.size;
   }
 
+  /**
+   * Arrange mode: drag a box sideways to change its place in its generation.
+   *
+   * Only left-to-right order changes. Which generation a person belongs to comes
+   * from their parents, so dragging a box up or down would silently rewrite the
+   * family — that stays a matter for the update form.
+   */
+  const arrange = { drag: null };
+
+  /** The boxes sharing a generation with this person, left to right as drawn. */
+  function rowFor(personId) {
+    const nodes = state.layout?.nodes || [];
+    const target = nodes.find((node) => node.personId === personId);
+    if (!target) return null;
+    return nodes
+      .filter((node) => node.generation === target.generation)
+      .sort((a, b) => a.x - b.x)
+      .map((node) => node.personId);
+  }
+
+  function beginArrangeDrag(event, personId) {
+    const el = nodeEls.get(personId);
+    const row = rowFor(personId);
+    if (!el || !row) return;
+    arrange.drag = {
+      pointerId: event.pointerId,
+      personId,
+      startX: event.clientX,
+      scale: state.transform.scale || 1,
+      row,
+      originLeft: Number.parseFloat(el.style.left) || 0,
+      moved: false,
+    };
+    el.classList.add('is-dragging');
+    el.setPointerCapture?.(event.pointerId);
+    event.preventDefault();
+    event.stopPropagation();
+  }
+
+  function moveArrangeDrag(event) {
+    const drag = arrange.drag;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const el = nodeEls.get(drag.personId);
+    if (!el) return;
+    const dx = (event.clientX - drag.startX) / drag.scale;
+    if (Math.abs(dx) > 3) drag.moved = true;
+    el.style.left = `${drag.originLeft + dx}px`;
+    event.preventDefault();
+    event.stopPropagation();
+  }
+
+  function endArrangeDrag(event) {
+    const drag = arrange.drag;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    arrange.drag = null;
+
+    const el = nodeEls.get(drag.personId);
+    el?.classList.remove('is-dragging');
+    if (!el) return;
+
+    if (!drag.moved) {
+      el.style.left = `${drag.originLeft}px`;
+      return;
+    }
+
+    // Where does the dragged box now sit among the boxes of its own row?
+    const centre = (Number.parseFloat(el.style.left) || 0) + (Number.parseFloat(el.style.width) || 0) / 2;
+    const positions = drag.row
+      .filter((id) => id !== drag.personId)
+      .map((id) => {
+        const node = state.layout.nodes.find((entry) => entry.personId === id);
+        return { id, x: node ? node.x + node.width / 2 : 0 };
+      })
+      .sort((a, b) => a.x - b.x);
+
+    let index = positions.findIndex((entry) => centre < entry.x);
+    if (index === -1) index = positions.length;
+    onReorder?.({ personId: drag.personId, targetIndex: index });
+  }
+
   // Pointer drag + pinch zoom.
   const pointers = new Map();
   let dragStart = null;
@@ -312,6 +393,12 @@ export function createTreeView(mount, { data, onSelect = () => {} }) {
 
   viewport.addEventListener('pointerdown', (event) => {
     if (event.target.closest('.tree-node__toggle')) return;
+    if (state.arranging && event.target.closest('.tree-node')) {
+      const card = event.target.closest('.tree-node');
+      beginArrangeDrag(event, card.dataset.personId);
+      return;
+    }
+    if (state.arranging) return; // no panning while arranging: every drag moves a box
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     viewport.setPointerCapture(event.pointerId);
 
@@ -329,6 +416,11 @@ export function createTreeView(mount, { data, onSelect = () => {} }) {
   });
 
   viewport.addEventListener('pointermove', (event) => {
+    if (arrange.drag) {
+      moveArrangeDrag(event);
+      return;
+    }
+    if (state.arranging) return;
     if (!pointers.has(event.pointerId)) return;
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
 
@@ -367,8 +459,23 @@ export function createTreeView(mount, { data, onSelect = () => {} }) {
       dragStart = null;
     }
   };
-  viewport.addEventListener('pointerup', endPointer);
-  viewport.addEventListener('pointercancel', endPointer);
+  viewport.addEventListener('pointerup', (event) => {
+    if (arrange.drag) {
+      endArrangeDrag(event);
+      return;
+    }
+    endPointer(event);
+  });
+  viewport.addEventListener('pointercancel', (event) => {
+    if (arrange.drag) {
+      const el = nodeEls.get(arrange.drag.personId);
+      if (el) el.style.left = `${arrange.drag.originLeft}px`;
+      el?.classList.remove('is-dragging');
+      arrange.drag = null;
+      return;
+    }
+    endPointer(event);
+  });
 
   viewport.addEventListener(
     'wheel',
@@ -425,6 +532,47 @@ export function createTreeView(mount, { data, onSelect = () => {} }) {
       fit();
     },
     select,
+    /** Which box is currently highlighted, if any. */
+    selectedId: () => state.selectedId,
+    /** Turn Arrange mode on: boxes can be dragged sideways in their row. */
+    setArrangeMode(enabled) {
+      state.arranging = Boolean(enabled);
+      viewport.classList.toggle('is-arranging', state.arranging);
+      viewport.setAttribute(
+        'aria-label',
+        state.arranging
+          ? 'Arranging the family tree. Drag a box left or right; the order is saved automatically.'
+          : 'Interactive family tree. Drag to pan, scroll to zoom.',
+      );
+      hint.textContent = state.arranging ? 'Drag a box left or right to move it' : 'Drag to pan · Scroll to zoom';
+      if (state.arranging) return;
+      for (const el of nodeEls.values()) el.classList.remove('is-dragging');
+    },
+    /** ids of each generation row, in the order they are drawn. */
+    rows() {
+      const byGeneration = new Map();
+      for (const node of state.layout?.nodes || []) {
+        if (!byGeneration.has(node.generation)) byGeneration.set(node.generation, []);
+        byGeneration.get(node.generation).push(node);
+      }
+      return [...byGeneration.entries()]
+        .sort((a, b) => a[0] - b[0])
+        .map(([generation, nodes]) => ({
+          generation,
+          memberIds: nodes.sort((a, b) => a.x - b.x).map((node) => node.personId),
+        }));
+    },
+    /** Apply a new arrangement locally, before or after the server confirms it. */
+    applyOrder(entries) {
+      const byId = new Map(entries.map((entry) => [entry.personId, entry.order]));
+      for (const node of state.nodes) {
+        if (byId.has(node.personId)) {
+          const value = byId.get(node.personId);
+          node.treeOrder = value === '' || value === null || value === undefined ? null : Number(value);
+        }
+      }
+      build();
+    },
     destroy() {
       mount.replaceChildren();
     },

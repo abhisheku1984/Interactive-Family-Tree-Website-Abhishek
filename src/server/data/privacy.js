@@ -95,6 +95,9 @@ export function projectPerson(person, tier, graph, now = new Date()) {
   out.isLiving = living;
   out.age = ageFrom(person.dateOfBirth, person.dateOfDeath, now);
   out.generation = graph ? (graph.generations.get(person.personId) ?? 0) : 0;
+  // Placement only — no personal information — so every tier gets it and the
+  // tree looks the same for everyone.
+  out.treeOrder = Number.isFinite(person.treeOrder) ? person.treeOrder : null;
 
   if (tier === TIERS.family || tier === TIERS.admin) {
     out.email = person.email || '';

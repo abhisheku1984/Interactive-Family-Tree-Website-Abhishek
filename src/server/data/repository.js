@@ -711,7 +711,7 @@ export function createRepository({ cfg = config, adapter } = {}) {
     'fullName', 'nickname', 'gender', 'photoUrl', 'dateOfBirth', 'dateOfDeath', 'isDeceased',
     'birthplace', 'education', 'profession', 'familyBackground', 'ancestralVillage', 'biography',
     'historicalNotes', 'fatherId', 'motherId', 'spouseIds', 'familyBranchId', 'visibility',
-    'consentGiven', 'email', 'phone',
+    'consentGiven', 'email', 'phone', 'treeOrder',
   ]);
 
   const CONTRIBUTION_MAX_LENGTH = {
@@ -753,6 +753,14 @@ export function createRepository({ cfg = config, adapter } = {}) {
       const value = parseVisibility(raw, '');
       if (!value) return { error: 'Privacy must be public, family or private.' };
       return { value };
+    }
+
+    if (field === 'treeOrder') {
+      const text = raw === null || raw === undefined ? '' : String(raw).trim();
+      if (!text) return { value: '' };
+      const value = Number(text);
+      if (!Number.isFinite(value)) return { error: 'Tree order must be a number.' };
+      return { value: String(Math.max(-100000, Math.min(100000, value))) };
     }
 
     if (field === 'consentGiven' || field === 'isDeceased') {
@@ -1006,6 +1014,53 @@ export function createRepository({ cfg = config, adapter } = {}) {
     };
   }
 
+  /**
+   * Save the left-to-right arrangement of the tree.
+   *
+   * Entries are `{ personId, order }`; an empty `order` clears the manual
+   * position and lets the layout decide again. Runs as one batch so the tree
+   * never settles in a half-arranged state between requests.
+   */
+  async function setTreeOrder(entries) {
+    if (!Array.isArray(entries)) throw new AppError(400, 'invalid_entries', 'Send { entries: [{ personId, order }] }.');
+    const snapshot = await getSnapshot();
+    requireWriteBack(snapshot);
+
+    const columnIndex = snapshot.fields.people.get('treeOrder');
+    if (columnIndex === undefined) {
+      throw new AppError(400, 'no_position_column', 'This archive has no “Tree Order” column. Run node scripts/add-columns.mjs.');
+    }
+
+    const writes = [];
+    const updated = [];
+    for (const entry of entries) {
+      if (!entry || typeof entry !== 'object') continue;
+      const personId = clean(entry.personId).toUpperCase();
+      const record = snapshot.records.find((candidate) => candidate.personId === personId);
+      if (!record) throw new AppError(404, 'unknown_person', `No such person: ${entry.personId}`, { personId: entry.personId });
+
+      const raw = entry.order === null || entry.order === undefined ? '' : String(entry.order).trim();
+      let value = '';
+      if (raw !== '') {
+        const number = Number(raw);
+        if (!Number.isFinite(number)) throw new AppError(400, 'invalid_order', 'Tree order must be a number.');
+        value = String(Math.round(Math.max(-100000, Math.min(100000, number))));
+      }
+
+      for (const rowNumber of record.mergedRows?.length ? record.mergedRows : [record.rowNumber]) {
+        writes.push({ rowNumber, columnIndex, value });
+      }
+      updated.push(personId);
+    }
+
+    if (!writes.length) throw new AppError(400, 'nothing_to_save', 'No positions were sent.');
+
+    await sheetAdapter.updateCells(cfg.sheets.peopleSheet, writes);
+    invalidate();
+    logger.info('Tree arrangement saved', { people: updated.length });
+    return { ok: true, updated: updated.length };
+  }
+
   function invalidate() {
     cached = null;
   }
@@ -1027,6 +1082,7 @@ export function createRepository({ cfg = config, adapter } = {}) {
     mergePeople,
     assignMissingIds,
     contribute,
+    setTreeOrder,
     exportData,
     fieldLabels: FIELD_TO_HEADER_LABEL,
   };

@@ -8,6 +8,19 @@
  */
 import { clean, normalizeKey, splitList } from '../lib/text.js';
 import { parseBool, parseGender, parseStatus, parseVisibility } from '../lib/flags.js';
+
+/**
+ * The left-to-right position an administrator set in Arrange mode.
+ * Null means "no opinion" — the layout decides.
+ */
+export function parseTreeOrder(raw) {
+  if (raw === undefined || raw === null) return null;
+  const text = String(raw).trim();
+  if (!text) return null;
+  const value = Number(text);
+  if (!Number.isFinite(value)) return null;
+  return Math.max(-100000, Math.min(100000, value));
+}
 import { parseSheetDate } from '../lib/dates.js';
 
 /**
@@ -40,6 +53,7 @@ const PEOPLE_ALIASES = {
   spouseNames: ['spouse', 'spousename', 'spousesname', 'nameofspouse', 'husband', 'wife', 'partner'],
   childIds: ['childids', 'childrenids', 'childrenid'],
   familyBranchId: ['familybranchid', 'familybranch', 'branch', 'branchid', 'lineage', 'clan', 'gotra'],
+  treeOrder: ['treeorder', 'tree order', 'displayorder', 'arrangeorder', 'columnorder', 'position'],
   visibility: ['visibility', 'privacy', 'privacysetting', 'sharinglevel', 'whocansee', 'whoshouldseethis'],
   consentGiven: ['consent', 'consentgiven', 'consenttopublish', 'publishpermission', 'permissiontopublish'],
   email: ['email', 'emailaddress', 'emailid'],
@@ -212,6 +226,7 @@ export function normalizePeople(table) {
       spouseNames: splitList(cell(cells, fieldToIndex, 'spouseNames')),
       childIds: splitList(cell(cells, fieldToIndex, 'childIds')).map((v) => v.toUpperCase().replace(/\s+/g, '')),
       familyBranchId: cell(cells, fieldToIndex, 'familyBranchId'),
+      treeOrder: parseTreeOrder(cell(cells, fieldToIndex, 'treeOrder')),
       visibility: parseVisibility(cell(cells, fieldToIndex, 'visibility'), 'family'),
       consentGiven: consentRaw === true,
       consentAnswered: consentRaw !== undefined,

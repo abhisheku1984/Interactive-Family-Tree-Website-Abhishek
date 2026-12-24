@@ -24,7 +24,7 @@ process.env.SHEETS_CACHE_TTL_SECONDS = '0';
 process.env.SITE_NAME = 'The Pasarma Upadhyay Family';
 process.env.FAMILY_NAME = 'Pasarma, Gopalganj, Bihar';
 
-const HEADERS = ['Full Name', "Father's Person ID", "Mother's Person ID", 'Person ID', 'Status', 'Privacy Setting', 'Consent to Publish', 'Date of Birth', 'Ancestral Village', 'Profession', 'Biography'];
+const HEADERS = ['Tree Order', 'Full Name', "Father's Person ID", "Mother's Person ID", 'Person ID', 'Status', 'Privacy Setting', 'Consent to Publish', 'Date of Birth', 'Ancestral Village', 'Profession', 'Biography'];
 const rows = [
   { 'Full Name': 'Shyam Lal', 'Person ID': 'FAM-000001', Status: 'Verified', 'Privacy Setting': 'public', 'Consent to Publish': 'Yes', 'Date of Birth': '1898', 'Ancestral Village': 'Rampur', Profession: 'Farmer', Biography: 'A long and detailed biography of the eldest recorded ancestor of this family.' },
   { 'Full Name': 'Sita Devi', "Father's Person ID": '', 'Person ID': 'FAM-000002', Status: 'Verified', 'Privacy Setting': 'public', 'Consent to Publish': 'Yes', 'Date of Birth': '1905', 'Ancestral Village': 'Rampur' },
@@ -348,6 +348,66 @@ test('the admin dashboard opens and renders every tab after signing in', async (
 
   // Sign back out to the family tier and leave /admin so the next test's
   // navigation actually re-renders.
+  await api.logout();
+  const family = await api.unlockFamily('test-family-code');
+  applySession(family);
+  await navigate('/');
+});
+
+test('an administrator can rearrange the boxes on the tree page', async () => {
+  const { api } = await import('../web/js/api.js');
+  const { applySession } = await import('../web/js/state.js');
+  const { navigate } = await import('../web/js/router.js');
+
+  const payload = await api.loginAdmin('test-admin-password-123');
+  applySession(payload);
+
+  // Leave /tree before coming back, otherwise the router treats it as a no-op.
+  await navigate('/members');
+  await navigate('/tree');
+  await waitFor(() => document.querySelectorAll('.tree-node').length, { label: 'tree nodes' });
+
+  const arrangeToggle = [...document.querySelectorAll('.tree-toolbar button')].find((node) => /Arrange boxes/i.test(node.textContent));
+  assert.ok(arrangeToggle, 'administrators see an arrange control');
+  assert.equal(arrangeToggle.getAttribute('aria-pressed'), 'false');
+
+  arrangeToggle.click();
+  assert.equal(arrangeToggle.getAttribute('aria-pressed'), 'true', 'the control reports that arranging is on');
+  assert.ok(/left or right/i.test(document.querySelector('.tree-arrange__note').textContent), 'the page explains what to do');
+
+  // The two oldest people share the first generation, drawn oldest first.
+  const firstRowBefore = [...document.querySelectorAll('.tree-node')]
+    .filter((node) => ['FAM-000001', 'FAM-000002'].includes(node.dataset.personId))
+    .sort((a, b) => Number.parseFloat(a.style.left) - Number.parseFloat(b.style.left))
+    .map((node) => node.dataset.personId);
+  assert.deepEqual(firstRowBefore, ['FAM-000001', 'FAM-000002']);
+
+  document.querySelector('.tree-node[data-person-id="FAM-000001"]').click();
+  await waitFor(() => document.querySelector('.tree-node[data-person-id="FAM-000001"]').classList.contains('is-match'), { label: 'selection' });
+
+  const right = [...document.querySelectorAll('.tree-arrange__nudge button')].find((node) => /Right/i.test(node.textContent));
+  assert.ok(right, 'the selected box can be nudged right');
+  right.click();
+  await waitFor(() => /saved/i.test(document.querySelector('.tree-arrange__note').textContent), { label: 'arrangement saved' });
+
+  const after = await api.tree();
+  const orders = Object.fromEntries(after.nodes.map((node) => [node.personId, node.treeOrder]));
+  assert.equal(orders['FAM-000002'], 0, 'the other box took the first place');
+  assert.equal(orders['FAM-000001'], 10, 'the moved box sits second');
+
+  const firstRowAfter = [...document.querySelectorAll('.tree-node')]
+    .filter((node) => ['FAM-000001', 'FAM-000002'].includes(node.dataset.personId))
+    .sort((a, b) => Number.parseFloat(a.style.left) - Number.parseFloat(b.style.left))
+    .map((node) => node.dataset.personId);
+  assert.deepEqual(firstRowAfter, ['FAM-000002', 'FAM-000001'], 'the boxes are redrawn in the new order');
+
+  // Reset puts the automatic order back, so later visitors see the archive's own ordering.
+  const reset = [...document.querySelectorAll('.tree-arrange__nudge button')].find((node) => /Reset/i.test(node.textContent));
+  reset.click();
+  await waitFor(() => /cleared/i.test(document.querySelector('.tree-arrange__note').textContent), { label: 'arrangement cleared' });
+  const cleared = await api.tree();
+  assert.ok(cleared.nodes.every((node) => node.treeOrder === null), 'no stored positions are left');
+
   await api.logout();
   const family = await api.unlockFamily('test-family-code');
   applySession(family);

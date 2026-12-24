@@ -22,6 +22,7 @@ const HEADERS = [
   'Consent to Publish',
   'Date of Birth',
   'Profession',
+  'Tree Order',
 ];
 
 function row(values) {
@@ -648,4 +649,95 @@ test('a report by image beacon is accepted and also answers with the pixel', asy
   const response = await fetch(`${base}/api/client-log/report?kind=boot&build=test&page=%2Ftree&message=hello`);
   assert.equal(response.status, 200);
   assert.match(response.headers.get('content-type') || '', /image\/gif/);
+});
+
+// ---- arranging the tree ----------------------------------------------------
+
+test('an administrator can arrange the tree, and visitors see the result', async () => {
+  // The public tree is the contract: the order the administrator picks must come
+  // back on the same endpoints every visitor reads.
+  const before = await call('/api/tree');
+  assert.equal(before.status, 200);
+  const ids = before.json.nodes.map((node) => node.personId);
+  assert.ok(ids.length >= 3, 'the seed has people to arrange');
+
+  const signedIn = await call('/api/auth/admin', {
+    method: 'POST',
+    body: { password: 'test-admin-password-123' },
+    useCookie: false,
+  });
+  assert.equal(signedIn.status, 200);
+  cookie = signedIn.headers.get('set-cookie').split(';')[0];
+  csrf = signedIn.json.csrfToken;
+
+  // Reverse the order, deliberately.
+  const reversed = [...ids].reverse().map((personId, index) => ({ personId, order: index * 10 }));
+  const saved = await call('/api/admin/tree/order', {
+    method: 'POST',
+    body: { entries: reversed },
+    headers: { 'x-csrf-token': csrf },
+  });
+  assert.equal(saved.status, 200, JSON.stringify(saved.json));
+  assert.equal(saved.json.updated, ids.length);
+
+  const after = await call('/api/tree');
+  for (const entry of reversed) {
+    const node = after.json.nodes.find((candidate) => candidate.personId === entry.personId);
+    assert.equal(node.treeOrder, entry.order, `${entry.personId} remembers its place`);
+  }
+  assert.deepEqual(
+    after.json.nodes.map((node) => node.personId).sort(),
+    [...ids].sort(),
+    'arranging changes order, never membership',
+  );
+
+  // Clearing it hands the layout back to the automatic rules.
+  const cleared = await call('/api/admin/tree/order', {
+    method: 'POST',
+    body: { entries: ids.map((personId) => ({ personId, order: '' })) },
+    headers: { 'x-csrf-token': csrf },
+  });
+  assert.equal(cleared.status, 200);
+  const reset = await call('/api/tree');
+  for (const node of reset.json.nodes) assert.equal(node.treeOrder, null);
+});
+
+test('arranging needs an administrator and a known person', async () => {
+  const anonymous = await call('/api/admin/tree/order', {
+    method: 'POST',
+    body: { entries: [{ personId: 'FAM-000001', order: 10 }] },
+    useCookie: false,
+  });
+  assert.equal(anonymous.status, 401);
+
+  await loginFamily();
+  const family = await call('/api/admin/tree/order', {
+    method: 'POST',
+    body: { entries: [{ personId: 'FAM-000001', order: 10 }] },
+    headers: { 'x-csrf-token': csrf },
+  });
+  // The admin router treats "signed in, but not an administrator" as unauthorised.
+  assert.equal(family.status, 401, 'family members cannot rearrange what everyone sees');
+
+  const admin = await call('/api/auth/admin', {
+    method: 'POST',
+    body: { password: 'test-admin-password-123' },
+    useCookie: false,
+  });
+  cookie = admin.headers.get('set-cookie').split(';')[0];
+  csrf = admin.json.csrfToken;
+
+  const unknown = await call('/api/admin/tree/order', {
+    method: 'POST',
+    body: { entries: [{ personId: 'FAM-NOSUCH', order: 10 }] },
+    headers: { 'x-csrf-token': csrf },
+  });
+  assert.equal(unknown.status, 404);
+
+  const rubbish = await call('/api/admin/tree/order', {
+    method: 'POST',
+    body: { entries: [{ personId: 'FAM-000001', order: 'left' }] },
+    headers: { 'x-csrf-token': csrf },
+  });
+  assert.equal(rubbish.status, 400);
 });
