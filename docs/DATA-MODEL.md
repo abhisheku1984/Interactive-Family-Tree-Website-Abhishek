@@ -49,6 +49,14 @@ makes them visible. An older archive without that column can be brought up to
 date with `node scripts/add-columns.mjs`, which inserts any missing canonical
 column and pads the rows so existing values keep their positions.
 
+Names are stored plainly — `Moti Upadhyay` — and the honorific is added only
+when a name is shown: **Sri** for a man, **Smt.** for a woman (a name that
+already begins with Shri/Sri/Smt./Dr./Late is left exactly as written). This
+keeps search, sorting, the update form and the sheet matching on the name the
+family typed. The tree orders a generation by birth year when dates exist, and
+otherwise by the archive's own row order — the order of the written Vansavali —
+rather than the alphabet.
+
 `Tree Order` is presentation only: a number decides where someone sits left to
 right inside their generation (lowest first), and a blank cell means "place me
 automatically". The tree page's **Arrange boxes** control writes it through

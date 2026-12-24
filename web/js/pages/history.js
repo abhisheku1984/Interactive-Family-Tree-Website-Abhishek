@@ -1,6 +1,6 @@
 import { api } from '../api.js';
 import { rememberMeta } from '../state.js';
-import { h, spinner, errorState, pageTitle, avatar, emptyState, badge } from '../ui.js';
+import { h, spinner, errorState, pageTitle, avatar, emptyState, badge, displayName } from '../ui.js';
 import { sectionHead, callout } from '../components/cards.js';
 
 export async function renderHistory({ main }) {
@@ -53,7 +53,7 @@ export async function renderHistory({ main }) {
               h(
                 'div',
                 { class: 'story__body' },
-                h('h3', {}, h('a', { href: `/person/${encodeURIComponent(story.personId)}`, style: { textDecoration: 'none', color: 'inherit' } }, story.fullName)),
+                h('h3', {}, h('a', { href: `/person/${encodeURIComponent(story.personId)}`, style: { textDecoration: 'none', color: 'inherit' } }, displayName(story))),
                 h('div', { class: 'meta' }, [story.village, story.isLiving ? 'Living' : null].filter(Boolean).join(' · ')),
                 story.biography ? h('p', {}, story.biography) : null,
                 story.historicalNotes ? h('p', { class: 'muted' }, story.historicalNotes) : null,

@@ -5,7 +5,7 @@
  * Saving writes straight to the archive, and the site shows the change on the
  * next request — no import, no waiting for a spreadsheet sync.
  */
-import { h, avatar, icon, pageTitle, toast, emptyState, openInNewTabHint } from '../ui.js';
+import { h, avatar, icon, pageTitle, toast, emptyState, openInNewTabHint, displayName } from '../ui.js';
 import { sectionHead, callout } from '../components/cards.js';
 import {
   field,
@@ -55,7 +55,7 @@ function lifespan(person) {
 
 function personOption(person) {
   const years = lifespan(person);
-  return { value: person.personId, label: years ? `${person.fullName} (${years})` : person.fullName };
+  return { value: person.personId, label: years ? `${displayName(person)} (${years})` : displayName(person) };
 }
 
 function tabButton(label, active, onClick) {
@@ -194,7 +194,7 @@ export async function renderUpdate({ main, search }) {
           h(
             'span',
             { class: 'person-pick__text' },
-            h('span', { class: 'person-pick__name' }, person.fullName),
+            h('span', { class: 'person-pick__name' }, displayName(person)),
             h('span', { class: 'person-pick__meta' }, [lifespan(person), person.branch].filter(Boolean).join(' · ')),
           ),
           icon('chevron', { size: 14 }),
@@ -340,7 +340,7 @@ export async function renderUpdate({ main, search }) {
     const parentsError = h('p', { class: 'field-error', role: 'alert' });
     const parentSummary = h('p', { class: 'small muted', style: { margin: 0 } });
 
-    const nameOf = (id) => directory.find((candidate) => candidate.personId === id)?.fullName || '';
+    const nameOf = (id) => displayName(directory.find((candidate) => candidate.personId === id));
 
     function parentSummaryText() {
       const father = nameOf(fatherSelect.value);
@@ -444,13 +444,13 @@ export async function renderUpdate({ main, search }) {
           return h(
             'span',
             { class: 'chip' },
-            h('span', {}, spouse ? spouse.fullName : id),
+            h('span', {}, spouse ? displayName(spouse) : id),
             h(
               'button',
               {
                 type: 'button',
                 class: 'chip__remove',
-                'aria-label': `Remove ${spouse ? spouse.fullName : id}`,
+                'aria-label': `Remove ${spouse ? displayName(spouse) : id}`,
                 onclick: () => {
                   spouses.delete(id);
                   paintChips();
@@ -743,7 +743,7 @@ export async function renderUpdate({ main, search }) {
           : h(
               'div',
               { class: 'stack', style: { gap: '4px' } },
-              h('h3', { style: { margin: 0 } }, `Updating ${person.fullName}`),
+              h('h3', { style: { margin: 0 } }, `Updating ${displayName(person)}`),
               h('p', { class: 'muted small', style: { margin: 0 } }, 'Change only what is wrong. Everything you leave alone stays as it is.'),
             ),
         form,

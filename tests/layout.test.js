@@ -97,3 +97,44 @@ test('descendantsFrom collects the whole subtree once', () => {
   assert.deepEqual([...descendants].sort(), ['C', 'E', 'F', 'G', 'H']);
   assert.equal(descendantsFrom(edges, 'H').size, 0);
 });
+
+test('a parent sits in the middle of its children, not off to one side', () => {
+  // The founder of a family with two sons, the elder having a son of his own.
+  const tree = [
+    { personId: 'ROOT', fullName: 'Founder', generation: 0, component: 0 },
+    { personId: 'ELDER', fullName: 'Elder', generation: 1, component: 0 },
+    { personId: 'YOUNGER', fullName: 'Younger', generation: 1, component: 0 },
+    { personId: 'GRAND', fullName: 'Grandson', generation: 2, component: 0 },
+    { personId: 'COUSIN', fullName: 'Cousin', generation: 2, component: 0 },
+  ];
+  const links = [
+    { type: 'parent-child', from: 'ROOT', to: 'ELDER', role: 'father' },
+    { type: 'parent-child', from: 'ROOT', to: 'YOUNGER', role: 'father' },
+    { type: 'parent-child', from: 'ELDER', to: 'GRAND', role: 'father' },
+    { type: 'parent-child', from: 'YOUNGER', to: 'COUSIN', role: 'father' },
+  ];
+  const layout = layoutTree({ nodes: tree, edges: links });
+  const at = (id) => layout.nodes.find((entry) => entry.personId === id);
+  const middle = (entry) => entry.x + entry.width / 2;
+
+  const left = Math.min(...layout.nodes.map((entry) => entry.x));
+  const right = Math.max(...layout.nodes.map((entry) => entry.x + entry.width));
+  const drawingMiddle = (left + right) / 2;
+
+  assert.ok(Math.abs(middle(at('ROOT')) - drawingMiddle) < 2, 'the founder is centred over the whole drawing');
+  assert.ok(middle(at('ELDER')) < middle(at('YOUNGER')), 'the elder branch stays on the left');
+  for (const parent of ['ROOT', 'ELDER', 'YOUNGER']) {
+    assert.ok(at(parent).y < at('GRAND').y);
+  }
+});
+
+test('with no dates, the archive’s own order decides, not the alphabet', () => {
+  // Written down as Ramyad then Dashrath in the chart; alphabetically Dashrath wins.
+  const tree = [
+    { personId: 'R', fullName: 'Ramyad', generation: 1, component: 0 },
+    { personId: 'D', fullName: 'Dashrath', generation: 1, component: 0 },
+  ];
+  const layout = layoutTree({ nodes: tree, edges: [] });
+  const order = [...layout.nodes].sort((a, b) => a.x - b.x).map((entry) => entry.fullName);
+  assert.deepEqual(order, ['Ramyad', 'Dashrath']);
+});

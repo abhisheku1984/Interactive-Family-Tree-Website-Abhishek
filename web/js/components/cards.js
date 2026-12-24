@@ -1,5 +1,5 @@
 /** Reusable presentation pieces shared by the pages. */
-import { h, avatar, badge, lifeSpan, icon, visibilityBadge, statusBadge } from '../ui.js';
+import { h, avatar, badge, lifeSpan, icon, visibilityBadge, statusBadge, displayName } from '../ui.js';
 
 export function generationLabel(generation) {
   const labels = ['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth', 'Seventh', 'Eighth'];
@@ -22,7 +22,7 @@ export function personCard(person, { showBadges = true, showGeneration = true, h
     h(
       'div',
       { class: 'person-card__body' },
-      h('div', { class: 'person-card__name' }, person.fullName || 'Unknown'),
+      h('div', { class: 'person-card__name' }, displayName(person) || 'Unknown'),
       h('div', { class: 'person-card__meta' }, meta.join(' · ') || person.profession || '—'),
       showBadges
         ? h(
@@ -45,13 +45,13 @@ export function personChip(person, { muted = false } = {}) {
     return h('span', { class: 'person-chip person-chip--muted', title: 'This record is private' }, icon('lock', { size: 13 }), 'Private record');
   }
   if (person.placeholder) {
-    return h('span', { class: 'person-chip person-chip--muted' }, person.fullName || 'Unknown');
+    return h('span', { class: 'person-chip person-chip--muted' }, displayName(person) || 'Unknown');
   }
   return h(
     'a',
     { class: `person-chip${muted ? ' person-chip--muted' : ''}`, href: `/person/${encodeURIComponent(person.personId)}` },
     avatar(person, { size: 'sm', muted: Boolean(person.isLiving === false) }),
-    h('span', { class: 'person-chip__name' }, person.fullName),
+    h('span', { class: 'person-chip__name' }, displayName(person)),
   );
 }
 

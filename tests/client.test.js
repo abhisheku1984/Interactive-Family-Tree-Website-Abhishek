@@ -186,7 +186,7 @@ test('a person page shows details and clickable relatives', async () => {
   await navigate('/person/FAM-000005');
   await waitFor(() => document.querySelector('.profile-hero__name'), { label: 'profile' });
 
-  assert.equal(document.querySelector('.profile-hero__name').textContent, 'Abhishek Kumar');
+  assert.equal(document.querySelector('.profile-hero__name').textContent, 'Sri Abhishek Kumar');
   const relations = document.querySelectorAll('.person-chip');
   assert.ok(relations.length >= 1, 'relatives should be rendered as chips');
   assert.ok([...relations].some((chip) => chip.getAttribute('href') === '/person/FAM-000004'));
@@ -319,7 +319,7 @@ test('adding someone new starts with the parents and cannot skip them', async ()
   document.querySelector('form select[name="fatherId"]').value = 'FAM-000005';
   advance.click();
   await waitFor(() => !document.querySelector('form input[name="fullName"]').closest('[hidden]'), { label: 'details revealed' });
-  assert.match(document.querySelector('form').textContent, /Father: Abhishek Kumar/i, 'the chosen parent is summarised');
+  assert.match(document.querySelector('form').textContent, /Father: Sri Abhishek Kumar/i, 'the chosen parent is summarised');
 });
 
 test('the admin dashboard opens and renders every tab after signing in', async () => {

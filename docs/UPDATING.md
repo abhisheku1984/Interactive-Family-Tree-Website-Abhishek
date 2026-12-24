@@ -80,6 +80,15 @@ Two extra rules that apply to everyone:
 If you are unsure, choose **Family only**. An administrator can widen it later,
 and it is much easier to publish a record than to un-publish one.
 
+## How names appear
+
+The sheet keeps names plain, so they stay easy to search and edit. On screen
+every man is shown as **Sri** and every woman as **Smt.** — for example
+`Moti Upadhyay` in the sheet reads *Sri Moti Upadhyay* on the tree, and the
+update form still offers the plain name. If a name already starts with a title
+(Shri, Sri, Smt., Dr., Late) it is left untouched, so nothing gets a doubled
+prefix.
+
 ## Arranging the tree (administrators)
 
 Signed-in administrators see **Arrange boxes** in the toolbar of the tree page.

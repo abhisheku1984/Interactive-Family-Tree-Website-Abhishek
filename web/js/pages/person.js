@@ -1,6 +1,6 @@
 import { api } from '../api.js';
 import { rememberMeta, state } from '../state.js';
-import { h, spinner, errorState, pageTitle, icon, avatar, badge, formatDateLabel, lifeSpan, toast } from '../ui.js';
+import { h, spinner, errorState, pageTitle, icon, avatar, badge, formatDateLabel, lifeSpan, toast, displayName } from '../ui.js';
 import { detailRow, relationGroup, generationLabel, callout } from '../components/cards.js';
 
 function proseBlock(text) {
@@ -52,7 +52,7 @@ export async function renderPerson({ main, params }) {
   rememberMeta(data.meta);
   const person = data.person;
   const family = data.family;
-  pageTitle(person.fullName);
+  pageTitle(displayName(person));
 
   const span = lifeSpan(person);
   const metaLine = [span, person.birthplace, person.ancestralVillage].filter(Boolean).join(' · ');
@@ -65,7 +65,7 @@ export async function renderPerson({ main, params }) {
       'div',
       { style: { minWidth: '0' } },
       h('div', { class: 'eyebrow' }, generationLabel(person.generation ?? 0)),
-      h('h1', { class: 'profile-hero__name' }, person.fullName || 'Unknown'),
+      h('h1', { class: 'profile-hero__name' }, displayName(person) || 'Unknown'),
       h('div', { class: 'profile-hero__life' }, metaLine || (person.isLiving ? 'Living' : 'Dates not recorded')),
       h(
         'div',
@@ -183,10 +183,10 @@ export async function renderPerson({ main, params }) {
             h(
               'div',
               { class: 'ancestry-step' },
-              h('a', { href: `/person/${encodeURIComponent(entry.person.personId)}`, class: 'small' }, entry.person.hidden ? 'Private record' : entry.person.fullName),
+              h('a', { href: `/person/${encodeURIComponent(entry.person.personId)}`, class: 'small' }, entry.person.hidden ? 'Private record' : displayName(entry.person)),
             ),
           ),
-          h('div', { class: 'ancestry-step' }, h('strong', { class: 'small' }, person.fullName)),
+          h('div', { class: 'ancestry-step' }, h('strong', { class: 'small' }, displayName(person))),
         ),
       )
     : null;

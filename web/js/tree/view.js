@@ -5,7 +5,7 @@
  * connectors. That keeps text crisp and accessible (focusable, screen-reader
  * friendly) while the SVG handles the geometry.
  */
-import { h, s, avatar, icon, lifeSpan } from '../ui.js';
+import { h, s, avatar, icon, lifeSpan, displayName } from '../ui.js';
 import { layoutTree, descendantsFrom, METRICS } from './layout.js';
 
 const MIN_SCALE = 0.22;
@@ -137,7 +137,7 @@ export function createTreeView(mount, { data, onSelect = () => {}, onReorder = n
         class: classes,
         type: 'button',
         dataset: { personId: node.personId },
-        'aria-label': `${node.fullName}${span ? `, ${span}` : ''}. Open profile.`,
+        'aria-label': `${displayName(node)}${span ? `, ${span}` : ''}. Open profile.`,
         onclick: (event) => {
           if (event.target.closest('.tree-node__toggle')) return;
           select(node.personId);
@@ -151,7 +151,7 @@ export function createTreeView(mount, { data, onSelect = () => {}, onReorder = n
         'div',
         { class: 'tree-node__top' },
         avatar(node, { size: 'sm', muted: Boolean(node.placeholder || node.isLiving === false) }),
-        h('div', { style: { minWidth: '0' } }, h('div', { class: 'tree-node__name' }, node.fullName || 'Unknown')),
+        h('div', { style: { minWidth: '0' } }, h('div', { class: 'tree-node__name' }, displayName(node) || 'Unknown')),
       ),
       metaParts.length ? h('div', { class: 'tree-node__meta' }, metaParts.join(' · ')) : null,
       hasChildren
@@ -160,7 +160,7 @@ export function createTreeView(mount, { data, onSelect = () => {}, onReorder = n
             {
               class: 'tree-node__toggle',
               type: 'button',
-              'aria-label': isCollapsed ? `Expand descendants of ${node.fullName}` : `Collapse descendants of ${node.fullName}`,
+              'aria-label': isCollapsed ? `Expand descendants of ${displayName(node)}` : `Collapse descendants of ${displayName(node)}`,
               'aria-expanded': String(!isCollapsed),
               onclick: (event) => {
                 event.stopPropagation();

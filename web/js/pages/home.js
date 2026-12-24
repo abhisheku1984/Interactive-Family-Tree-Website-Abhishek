@@ -1,6 +1,6 @@
 import { api } from '../api.js';
 import { rememberMeta } from '../state.js';
-import { h, spinner, errorState, pageTitle, icon } from '../ui.js';
+import { h, spinner, errorState, pageTitle, icon, displayName } from '../ui.js';
 import { personCard, sectionHead, statBlock, callout, generationLabel } from '../components/cards.js';
 
 export async function renderHome({ main }) {
@@ -190,7 +190,7 @@ export async function renderHome({ main }) {
               h(
                 'a',
                 { class: 'person-card', href: `/person/${encodeURIComponent(entry.personId)}` },
-                h('div', { class: 'person-card__body' }, h('div', { class: 'person-card__name' }, entry.fullName), h('div', { class: 'person-card__meta' }, entry.submittedAt || 'Submitted recently')),
+                h('div', { class: 'person-card__body' }, h('div', { class: 'person-card__name' }, displayName(entry)), h('div', { class: 'person-card__meta' }, entry.submittedAt || 'Submitted recently')),
               ),
             ),
           ),

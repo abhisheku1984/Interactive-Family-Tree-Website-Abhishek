@@ -58,6 +58,8 @@ function buildUnits(nodes, edges) {
   };
 
   const byId = new Map(nodes.map((node) => [node.personId, node]));
+  // The archive's own row order — the order the family wrote the Vansavali in.
+  const arrival = new Map(nodes.map((node, index) => [node.personId, index]));
   for (const edge of edges) {
     if (edge.type !== 'spouse') continue;
     if (byId.has(edge.from) && byId.has(edge.to)) union(edge.from, edge.to);
@@ -85,6 +87,7 @@ function buildUnits(nodes, edges) {
       id: `unit-${root}`,
       memberIds: sorted.map((node) => node.personId),
       generation: Math.min(...sorted.map((node) => node.generation ?? 0)),
+      index: Math.min(...sorted.map((node) => arrival.get(node.personId) ?? Number.MAX_SAFE_INTEGER)),
       width: sorted.length * NODE_W + (sorted.length - 1) * MEMBER_GAP,
       x: 0,
       members: sorted,
@@ -128,7 +131,10 @@ function orderUnits(units, edges, unitOfNode) {
       const yearA = Math.min(...a.members.map((m) => birthYear(m) ?? 9999));
       const yearB = Math.min(...b.members.map((m) => birthYear(m) ?? 9999));
       if (yearA !== yearB) return yearA - yearB;
-      return String(a.members[0].fullName).localeCompare(String(b.members[0].fullName));
+      // Same (or no) birth year: keep the order the archive lists them in. That
+      // is how the written chart reads, and in a family archive it is closer to
+      // seniority than the alphabet ever is.
+      return (a.index ?? 0) - (b.index ?? 0);
     });
   }
 
@@ -195,30 +201,23 @@ function placeUnits(rows, generations) {
     }
   }
 
-  const mean = (values) => values.reduce((sum, v) => sum + v, 0) / values.length;
-  const centre = (unit) => unit.x + unit.width / 2;
-
-  for (let pass = 0; pass < 8; pass += 1) {
-    if (pass % 2 === 0) {
-      // Parents centre over their children (bottom-up).
-      for (let index = generations.length - 1; index >= 0; index -= 1) {
-        const generation = generations[index];
-        for (const unit of rows.get(generation)) {
-          const children = [...rows.get(generation + 1) || []].filter((childUnit) => childUnit.parentIds?.has(unit.id));
-          if (children.length) unit.x = mean(children.map(centre)) - unit.width / 2;
-        }
-        resolveRow(rows.get(generation));
+  // Work upwards from the leaves: pack a row left to right in its chosen order,
+  // then sit every parent over the middle of its children's span. Centring the
+  // other way round (children under parents) is what used to push each
+  // generation one step further right, turning the tree into a staircase.
+  for (let pass = 0; pass < 3; pass += 1) {
+    for (let index = generations.length - 1; index >= 0; index -= 1) {
+      const generation = generations[index];
+      const row = rows.get(generation);
+      const below = rows.get(generation + 1) || [];
+      for (const unit of row) {
+        const children = below.filter((child) => child.parentIds?.has(unit.id));
+        if (!children.length) continue;
+        const left = Math.min(...children.map((child) => child.x));
+        const right = Math.max(...children.map((child) => child.x + child.width));
+        unit.x = (left + right) / 2 - unit.width / 2;
       }
-    } else {
-      // Children centre under their parents (top-down).
-      for (let index = 1; index < generations.length; index += 1) {
-        const generation = generations[index];
-        for (const unit of rows.get(generation)) {
-          const parents = [...rows.get(generation - 1) || []].filter((parentUnit) => parentUnit.childIds?.has(unit.id));
-          if (parents.length) unit.x = mean(parents.map(centre)) - unit.width / 2;
-        }
-        resolveRow(rows.get(generation));
-      }
+      resolveRow(row);
     }
   }
 }

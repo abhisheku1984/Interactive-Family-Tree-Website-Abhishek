@@ -86,6 +86,21 @@ export function initials(name) {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
+const HONORIFIC = /^(shri|sri|shree|srimati|shrimati|smt|mr|mrs|ms|dr|late)\.?\s/i;
+
+/**
+ * Names are stored plainly — "Moti Upadhyay" — so they stay easy to search,
+ * edit and match against the sheet. Respect is added only when the name is
+ * shown: Sri for a man, Smt. for a woman. A name that already carries an
+ * honorific is left exactly as the family wrote it.
+ */
+export function displayName(person) {
+  const name = String(person?.fullName ?? '').trim();
+  if (!name) return '';
+  if (HONORIFIC.test(name)) return name;
+  return `${person?.gender === 'female' ? 'Smt.' : 'Sri'} ${name}`;
+}
+
 /** Circular portrait with a graceful monogram fallback. */
 export function avatar(person, { size = 'md', muted = false } = {}) {
   const name = person?.fullName || 'Unknown';
