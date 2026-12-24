@@ -614,3 +614,23 @@ test('the status page is server-rendered and needs no JavaScript', async () => {
   assert.ok(!html.includes('data:'), 'no inline script or data URI tricks');
   assert.ok(!/<script/i.test(html), 'it must work with scripting disabled');
 });
+
+test('the shell loads a classic watchdog before the module script', async () => {
+  const html = await (await fetch(`${base}/`)).text();
+  const watchdog = html.indexOf('/js/alive.js');
+  const module = html.indexOf('/js/app.js');
+  assert.ok(watchdog > -1, 'the watchdog is part of the shell');
+  assert.ok(module > -1, 'the app module is still requested');
+  assert.ok(watchdog < module, 'the watchdog must load first, or a broken module leaves a blank page');
+  assert.ok(!/type="module"[^>]*alive/.test(html), 'the watchdog must not be a module');
+});
+
+test('client failures can be reported without a session', async () => {
+  const response = await fetch(`${base}/api/client-log`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ kind: 'boot', build: 'test', page: '/' }),
+  });
+  assert.equal(response.status, 204);
+  assert.equal(response.headers.get('content-type') === null || !/json/.test(response.headers.get('content-type')), true);
+});

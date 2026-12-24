@@ -16,6 +16,7 @@ import { createPublicRouter } from './routes/public.js';
 import { createAdminRouter } from './routes/admin.js';
 import { createContributeRouter } from './routes/contribute.js';
 import { createStatusRouter } from './routes/status.js';
+import { createClientLogRouter } from './routes/clientLog.js';
 import { createGithubBackup, createBackupScheduler } from './lib/github.js';
 
 /**
@@ -87,6 +88,7 @@ export function createApp({ repo }) {
   });
 
   app.use('/api', apiNoStore(), attachSession());
+  app.use('/api', createClientLogRouter());
 
   app.use('/api/auth', createAuthRouter());
   app.use('/api', createPublicRouter(repo));
