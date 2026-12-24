@@ -21,6 +21,25 @@ export function createAdminRouter(repo) {
     }),
   );
 
+  /**
+   * Load an archive file into this server.
+   *
+   * The counterpart of /export: a new deployment starts with an empty archive,
+   * and hosting platforms without a shell cannot run the restore command, so an
+   * administrator uploads the JSON instead. Validation and the rollback live in
+   * the repository; this route only hands the file over.
+   */
+  router.post(
+    '/import',
+    requireCsrf(),
+    asyncHandler(async (req, res) => {
+      const body = req.body && typeof req.body === 'object' ? req.body : {};
+      const archive = body.archive ?? body;
+      const result = await repo.importArchive({ archive, actor: 'admin' });
+      res.json(result);
+    }),
+  );
+
   router.get('/backup/status', (req, res) => {
     const status = req.app.locals.backups?.status() || { configured: false };
     res.json({

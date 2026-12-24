@@ -140,6 +140,13 @@ mistake is one rename away from being undone. Restart the site afterwards.
 Both commands are also plain scripts if you dislike npm:
 `node scripts/archive.mjs backup` and `node scripts/archive.mjs restore <file>`.
 
+**No terminal? Use the website.** **Admin → Setup → Import an archive** takes the
+same JSON file, says how many people it holds, and loads it after a confirmation.
+That is the way a new host is filled: Render, Fly, a fresh container — anywhere
+`npm run restore` cannot be typed. The file that was there is kept beside the new
+one (`family.json.before-import-<date>`), and an archive with nobody in it is
+refused, so an import can never empty the family's records.
+
 ### Google Sheet (optional)
 
 Set `SHEETS_MODE=service-account` (or `apps-script`) and the same site reads and
@@ -177,7 +184,7 @@ Where to run the real thing:
 | Goal | How | Lasting? |
 | --- | --- | --- |
 | Open the site from GitHub, now | **Code → Codespaces → Create codespace on main**, set three values in `.env`, `npm start`, open port 3000 | The codespace's own disk |
-| Send relatives a permanent link | Deploy the included `render.yaml` to [Render](https://render.com) — free tier, Node | Only with a Google Sheet or a paid disk |
+| Send relatives a permanent link | Deploy the included `render.yaml` to [Render](https://render.com) — free tier, Node — then **Admin → Setup → Import an archive** | Only with a Google Sheet or a paid disk |
 | Read the manual | GitHub Pages, already on | Not needed |
 
 The Free-plan warning is not red tape: a deploy or an idle wake-up starts with an

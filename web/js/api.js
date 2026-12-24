@@ -156,6 +156,8 @@ export const api = {
     return request('/api/admin/tree/order', { method: 'POST', body: { entries } });
   },
 
+  adminImport: (archive) => request('/api/admin/import', { method: 'POST', body: { archive } }),
+
   adminBackupStatus: () => request('/api/admin/backup/status'),
   adminBackupGithub: () => request('/api/admin/backup/github', { method: 'POST' }),
 };

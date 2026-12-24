@@ -56,6 +56,34 @@ function fitCells(cells, width) {
   return out.slice(0, Math.max(width, 1));
 }
 
+/**
+ * Turn whatever is in the file into the two tables this store promises: headers
+ * as strings, rows as { rowNumber, cells } with cells padded to the header width
+ * and ordered by row number. Used when reading, and again when an imported
+ * archive is written, so both paths agree on the shape.
+ */
+function coerceStore(parsed) {
+  const store = {};
+  for (const kind of Object.keys(TABLE_DEFINITIONS)) {
+    const table = parsed?.[kind] || {};
+    const headers = Array.isArray(table.headers) && table.headers.length ? [...table.headers] : [...TABLE_DEFINITIONS[kind].headers];
+    const rows = Array.isArray(table.rows) ? table.rows : [];
+    store[kind] = {
+      headers,
+      rows: rows
+        .map((row, index) => {
+          if (Array.isArray(row)) return { rowNumber: index + 2, cells: fitCells(row, headers.length) };
+          if (!row || typeof row !== 'object') return null;
+          const rowNumber = Number.isFinite(Number(row.rowNumber)) ? Number(row.rowNumber) : index + 2;
+          return { rowNumber, cells: fitCells(row.cells, headers.length) };
+        })
+        .filter(Boolean)
+        .sort((a, b) => a.rowNumber - b.rowNumber),
+    };
+  }
+  return store;
+}
+
 export function createLocalStoreAdapter({ file } = {}) {
   if (!file) throw new Error('createLocalStoreAdapter needs a file path.');
 
@@ -119,26 +147,7 @@ export function createLocalStoreAdapter({ file } = {}) {
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       throw upstream(`The family archive at ${target} does not contain the expected tables.`);
     }
-
-    const store = {};
-    for (const kind of Object.keys(TABLE_DEFINITIONS)) {
-      const table = parsed[kind] || {};
-      const headers = Array.isArray(table.headers) && table.headers.length ? [...table.headers] : [...TABLE_DEFINITIONS[kind].headers];
-      const rows = Array.isArray(table.rows) ? table.rows : [];
-      store[kind] = {
-        headers,
-        rows: rows
-          .map((row, index) => {
-            if (Array.isArray(row)) return { rowNumber: index + 2, cells: fitCells(row, headers.length) };
-            if (!row || typeof row !== 'object') return null;
-            const rowNumber = Number.isFinite(Number(row.rowNumber)) ? Number(row.rowNumber) : index + 2;
-            return { rowNumber, cells: fitCells(row.cells, headers.length) };
-          })
-          .filter(Boolean)
-          .sort((a, b) => a.rowNumber - b.rowNumber),
-      };
-    }
-    return store;
+    return coerceStore(parsed);
   }
 
   function requireTable(store, name) {
@@ -251,6 +260,41 @@ export function createLocalStoreAdapter({ file } = {}) {
     async readRawText() {
       await ensureFile();
       return fs.readFile(target, 'utf8');
+    },
+
+    /**
+     * Replace the whole archive with an imported one.
+     *
+     * The file that is there now is copied aside first — a mistaken import is
+     * one rename away from being undone — and the new tables are written
+     * atomically, so a half-written archive never exists on disk.
+     */
+    async replaceAll(next) {
+      return serialise(async () => {
+        const store = coerceStore(next);
+
+        let backupFile = null;
+        try {
+          const existing = await fs.readFile(target, 'utf8');
+          if (existing.trim()) {
+            // Second precision, plus a counter, so two imports in the same
+            // minute never overwrite each other's safety copy.
+            const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+            backupFile = `${target}.before-import-${stamp}`;
+            let attempt = 2;
+            while (await fs.access(backupFile).then(() => true, () => false)) {
+              backupFile = `${target}.before-import-${stamp}-${attempt}`;
+              attempt += 1;
+            }
+            await fs.writeFile(backupFile, existing, 'utf8');
+          }
+        } catch (error) {
+          if (error.code !== 'ENOENT') throw error;
+        }
+
+        await writeFileAtomic(store);
+        return { backupFile };
+      });
     },
   };
 }

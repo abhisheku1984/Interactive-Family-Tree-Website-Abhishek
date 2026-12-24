@@ -487,6 +487,35 @@ test('the admin page asks for a password when not signed in', async () => {
   assert.match(document.querySelector('main').textContent, /Administrator sign-in/);
 });
 
+test('the setup tab offers to import an archive, and refuses to start with no file', async () => {
+  const { api } = await import('../web/js/api.js');
+  const { applySession } = await import('../web/js/state.js');
+  applySession(await api.loginAdmin('test-admin-password-123'));
+
+  const { navigate } = await import('../web/js/router.js');
+  // The previous test left the login view on this same route, and navigating to
+  // the path you are already on does not re-render.
+  await navigate('/');
+  await navigate('/admin');
+  await waitFor(() => document.querySelector('.admin-nav'), { label: 'admin nav' });
+
+  const setupTab = [...document.querySelectorAll('.admin-nav__item')].find((node) => /Setup/.test(node.textContent));
+  setupTab.click();
+  await waitFor(() => [...document.querySelectorAll('.card h3')].some((node) => /Import an archive/.test(node.textContent)), {
+    label: 'import card',
+  });
+
+  const card = [...document.querySelectorAll('.card')].find((node) => /Import an archive/.test(node.querySelector('h3')?.textContent || ''));
+  const fileInput = card.querySelector('input[type="file"]');
+  assert.ok(fileInput, 'there must be a file picker');
+  assert.match(fileInput.getAttribute('accept'), /json/);
+
+  const importButton = [...card.querySelectorAll('button')].find((node) => /Import this file/.test(node.textContent));
+  assert.ok(importButton);
+  assert.equal(importButton.disabled, true, 'nothing to import until a file is chosen');
+  assert.match(card.textContent, /starts with an empty archive/i);
+});
+
 test('no uncaught client errors occurred while rendering every page', () => {
   assert.deepEqual(errors, []);
 });

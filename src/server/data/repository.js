@@ -869,6 +869,82 @@ export function createRepository({ cfg = config, adapter } = {}) {
     };
   }
 
+  /**
+   * Load an exported archive into this server.
+   *
+   * Why this exists: the records live in a file on the server, outside Git, so
+   * a fresh deployment — a new host, a rebuilt container, Render's free disk —
+   * starts empty and there is no shell to run `npm run restore` in. An
+   * administrator can upload the JSON instead.
+   *
+   * The file is validated here rather than trusted: a wrong file is refused
+   * with a sentence, and an archive with nobody in it is refused outright, so
+   * an import can never silently empty the family's records.
+   */
+  async function importArchive({ archive = null, actor = 'admin' } = {}) {
+    if (typeof sheetAdapter.replaceAll !== 'function') {
+      throw new AppError(
+        400,
+        'import_unsupported',
+        'This deployment keeps its records somewhere an uploaded file cannot replace (a Google Sheet or an external service). Edit that store directly; the import screen is for a JSON file on the server.',
+      );
+    }
+
+    if (!archive || typeof archive !== 'object' || Array.isArray(archive)) {
+      throw new AppError(400, 'invalid_archive', 'Send the archive file contents as { archive: { people, relationships } }.');
+    }
+
+    const people = archive.people;
+    if (!people || !Array.isArray(people.headers) || !Array.isArray(people.rows)) {
+      throw new AppError(
+        400,
+        'invalid_archive',
+        'That file has no "people" table with headers and rows. Use the file from Admin → Download JSON backup (or `npm run backup`), not a spreadsheet export.',
+      );
+    }
+
+    const relationships = archive.relationships ?? { headers: [], rows: [] };
+    if (!Array.isArray(relationships.headers) || !Array.isArray(relationships.rows)) {
+      throw new AppError(400, 'invalid_archive', 'The "relationships" table in that file is malformed.');
+    }
+
+    if (!people.rows.length) {
+      throw new AppError(400, 'empty_archive', 'That file holds no people. Importing it would empty the archive, so nothing was changed.');
+    }
+
+    const { backupFile } = await sheetAdapter.replaceAll({ people, relationships });
+    invalidate();
+
+    let snapshot;
+    try {
+      snapshot = await getSnapshot({ force: true });
+    } catch (error) {
+      // The file parsed as JSON but the site cannot build a family from it.
+      // Put back what was there rather than leaving a broken archive on disk.
+      if (backupFile && sheetAdapter.file) {
+        const fs = await import('node:fs/promises');
+        await fs.copyFile(backupFile, sheetAdapter.file);
+        invalidate();
+        logger.warn('Import rejected and rolled back', { error: error.message });
+      }
+      throw new AppError(
+        400,
+        'invalid_archive',
+        `That file could not be read as a family archive (${error.message}), so nothing was changed.`,
+      );
+    }
+
+    const imported = {
+      ok: true,
+      people: snapshot.graph.size,
+      relationships: relationships.rows.length,
+      issues: snapshot.issues.length,
+      backupFile: backupFile ?? null,
+    };
+    logger.info('Archive imported from a file', { ...imported, actor });
+    return imported;
+  }
+
   async function contribute({ personId = null, fields = {}, kind = null } = {}) {
     if (!fields || typeof fields !== 'object' || Array.isArray(fields)) {
       throw contributionError('Send { fields: { ... } }.');
@@ -1084,6 +1160,7 @@ export function createRepository({ cfg = config, adapter } = {}) {
     contribute,
     setTreeOrder,
     exportData,
+    importArchive,
     fieldLabels: FIELD_TO_HEADER_LABEL,
   };
 }
