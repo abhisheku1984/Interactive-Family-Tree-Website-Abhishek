@@ -55,6 +55,19 @@ export function getCsrfToken() {
   return csrfToken;
 }
 
+/**
+ * A server that is restarting (a deploy, a laptop waking up, the preview pane
+ * reconnecting) drops connections for a moment. Reading the same page again a
+ * heartbeat later almost always works, so reads are retried before the visitor
+ * is told the archive is unreachable. Writes are never retried — sending a
+ * contribution twice would create two records.
+ */
+const RETRY_DELAYS = [300, 900, 1800];
+const RETRYABLE_STATUS = new Set([502, 503, 504]);
+const TIMEOUT_MS = 15000;
+
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
 async function request(path, { method = 'GET', body, headers = {} } = {}) {
   const init = {
     method,
@@ -72,11 +85,31 @@ async function request(path, { method = 'GET', body, headers = {} } = {}) {
     init.headers['x-session-token'] = sessionToken;
   }
 
+  const retryable = method === 'GET';
   let response;
-  try {
-    response = await fetch(path, init);
-  } catch (networkError) {
-    throw new ApiError(0, 'network_error', 'Could not reach the server. Check your connection and try again.', networkError);
+  for (let attempt = 0; ; attempt += 1) {
+    const wait = RETRY_DELAYS[attempt];
+    // A request that never answers would hang the page, so give it a deadline.
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), TIMEOUT_MS) : null;
+    try {
+      response = await fetch(path, controller ? { ...init, signal: controller.signal } : init);
+    } catch (networkError) {
+      if (retryable && wait !== undefined) {
+        await pause(wait);
+        continue;
+      }
+      throw new ApiError(0, 'network_error', 'Could not reach the server. It may be starting up — try again in a moment.', networkError);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+
+    // A gateway in front of a restarting server answers 502/503/504.
+    if (retryable && RETRYABLE_STATUS.has(response.status) && wait !== undefined) {
+      await pause(wait);
+      continue;
+    }
+    break;
   }
 
   const contentType = response.headers.get('content-type') || '';
