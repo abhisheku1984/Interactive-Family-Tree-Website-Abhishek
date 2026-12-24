@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT_DIR, config } from './config.js';
+import { logger } from './lib/logger.js';
 import {
   apiNoStore,
   attachSession,
@@ -14,6 +15,7 @@ import { createAuthRouter } from './routes/auth.js';
 import { createPublicRouter } from './routes/public.js';
 import { createAdminRouter } from './routes/admin.js';
 import { createContributeRouter } from './routes/contribute.js';
+import { createStatusRouter } from './routes/status.js';
 import { createGithubBackup, createBackupScheduler } from './lib/github.js';
 
 /**
@@ -61,6 +63,23 @@ export function createApp({ repo }) {
   app.set('trust proxy', 1);
 
   app.use(securityHeaders());
+  // Access log: enough to answer "did that browser even reach us?".
+  app.use((req, res, next) => {
+    const started = Date.now();
+    res.on('finish', () => {
+      const line = {
+        method: req.method,
+        path: req.originalUrl.split('?')[0],
+        status: res.statusCode,
+        ms: Date.now() - started,
+        build: BUILD_ID,
+      };
+      if (res.statusCode >= 500) logger.error('Request failed', line);
+      else if (res.statusCode >= 400) logger.warn('Request rejected', line);
+      else logger.debug('Request', line);
+    });
+    next();
+  });
   app.use(express.json({ limit: config.limits.jsonBodyLimit }));
 
   app.get('/healthz', (req, res) => {
@@ -75,6 +94,10 @@ export function createApp({ repo }) {
   app.use('/api/admin', createAdminRouter(repo));
 
   app.use('/api', notFoundHandler());
+
+  // A plain, server-rendered page that works even if the SPA cannot start.
+  app.use(createStatusRouter(repo));
+
 
   // ---- static SPA ---------------------------------------------------------
   const webRoot = path.join(ROOT_DIR, 'web');

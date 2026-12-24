@@ -1,6 +1,10 @@
 /** Structured, single-line JSON logs. Never log credential values. */
 const LEVELS = { debug: 10, info: 20, warn: 30, error: 40 };
-const threshold = LEVELS[(process.env.LOG_LEVEL || 'info').toLowerCase()] ?? LEVELS.info;
+
+/** Resolved per call: the log level may come from .env, loaded after import. */
+function threshold() {
+  return LEVELS[String(process.env.LOG_LEVEL || 'info').toLowerCase()] ?? LEVELS.info;
+}
 
 const REDACT_KEYS = /(password|secret|token|authorization|cookie|credential|key)/i;
 
@@ -15,7 +19,7 @@ function redact(value, depth = 0) {
 }
 
 function emit(level, message, meta) {
-  if (LEVELS[level] < threshold) return;
+  if (LEVELS[level] < threshold()) return;
   const line = {
     level,
     time: new Date().toISOString(),

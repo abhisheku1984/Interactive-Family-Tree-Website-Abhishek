@@ -50,6 +50,13 @@ function resolveEnvPath() {
 
 const fileEnv = loadEnvFile(resolveEnvPath());
 
+// Publish .env values to process.env so modules that read it directly (the
+// logger, for instance) see the same configuration. Real environment variables
+// still win.
+for (const [key, value] of Object.entries(fileEnv)) {
+  if (process.env[key] === undefined) process.env[key] = value;
+}
+
 /** process.env wins over .env so deployments can override the file. */
 function read(key, fallback = '') {
   const fromProcess = process.env[key];

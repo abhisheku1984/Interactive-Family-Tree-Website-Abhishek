@@ -600,3 +600,17 @@ test('GitHub backup reports that it is not configured instead of failing obscure
   assert.equal(response.json.error.code, 'backup_not_configured');
   assert.match(response.json.error.message, /GITHUB_BACKUP_REPO/);
 });
+
+test('the status page is server-rendered and needs no JavaScript', async () => {
+  const response = await fetch(`${base}/status`);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('content-type') || '', /text\/html/);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+
+  const html = await response.text();
+  assert.match(html, /<meta name="app-build" content="[^"]+" \/>/);
+  assert.match(html, /Server check/);
+  assert.match(html, /href="\/update"/);
+  assert.ok(!html.includes('data:'), 'no inline script or data URI tricks');
+  assert.ok(!/<script/i.test(html), 'it must work with scripting disabled');
+});
