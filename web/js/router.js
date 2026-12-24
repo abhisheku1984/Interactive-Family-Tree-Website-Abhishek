@@ -61,7 +61,7 @@ export async function render({ scroll = true } = {}) {
       emptyState({
         title: 'Page not found',
         message: `There is nothing at ${window.location.pathname}.`,
-        action: Object.assign(document.createElement('a'), { className: 'btn btn--ghost', href: '/', textContent: 'Back to the overview' }),
+        action: Object.assign(document.createElement('a'), { className: 'btn btn--ghost', href: '/', textContent: 'Back to the gallery' }),
       }),
     );
     return;

@@ -175,7 +175,7 @@ export const config = Object.freeze({
     enabled: readBool('MEDIA_ENABLED', true),
     dir: path.resolve(ROOT_DIR, read('MEDIA_DIR', './data/media')),
     maxBytes: Math.max(1024, readInt('MEDIA_MAX_KB', 8192)) * 1024,
-    maxItems: Math.max(1, readInt('MEDIA_MAX_ITEMS', 60)),
+    maxItems: Math.max(1, readInt('MEDIA_MAX_ITEMS', 300)),
     // A browser sends base64, which is a third larger than the file itself.
     bodyLimit: `${Math.ceil((Math.max(1024, readInt('MEDIA_MAX_KB', 8192)) * 1024 * 1.4) / 1024 / 1024)}mb`,
   }),

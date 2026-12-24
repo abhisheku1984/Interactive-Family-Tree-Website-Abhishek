@@ -97,8 +97,8 @@ It will never hold records.
 
 ## Keeping the records safe, whichever host you pick
 
-The archive is one file, or one spreadsheet — plus, if the overview page has a
-gallery, a folder of photographs beside it:
+The archive is one file, or one spreadsheet — plus a folder of photographs beside
+it, because the gallery is the front page:
 
 ```
 npm run backup                 # dated copy in backups/, photos included

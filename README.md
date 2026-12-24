@@ -32,7 +32,8 @@ npm start
 ```
 
 Open <http://localhost:3000>. The archive is **empty on first run** — that is
-intentional. The home page walks you through adding the first family member.
+intentional. A brand-new site opens on the gallery, which walks you through
+adding the first family member and the first photographs.
 
 There is no demo data anywhere in this build: every record on the site is one
 that a member of the family entered.
@@ -192,35 +193,46 @@ There is **no Google Form to maintain**: the site *is* the form. Everything a
 relative would submit through a Form is entered on **Update info** instead, and
 lands in the archive immediately.
 
-## The family album
+## The family album (the front page)
 
-The overview page can carry photographs and a video of the family — the house,
-a wedding, the village, a face nobody has a picture of anywhere else. It is
-opt-in: until an administrator adds something, the page looks exactly as before.
+Opening the site lands on the **Gallery**: the family's photographs and video,
+the house, the village, the weddings, the faces behind the names in the tree.
 
-**To add a photo or a video (no terminal needed):**
+The gallery is the page, not a strip inside another one. With pictures it shows
+them; with none it says *“No photographs yet”* and points at the admin page.
+Nothing about it can be invisible.
+
+**To add photographs (no terminal needed):**
 
 1. Open `/admin` and sign in with the administrator password.
 2. Click the **Media** tab.
-3. Click **Choose file** and pick a photo (JPG, PNG, WebP, GIF) or a video
-   (MP4, WebM).
-4. Type a **caption** — “The old house at Pasarma” — and a **year** if you know it.
-5. Click **Add to the gallery**.
-6. Open `/` (the overview). Under the statistics the section **From the family
-   album** shows the photo, or a video with its own play button.
+3. Drag a folder of photographs onto the drop area — or click it and pick many
+   files at once. JPG, PNG, WebP, GIF; MP4 and WebM for video.
+4. Each queued picture has its own **Caption** and **Year** box. Both are
+   optional; type them as you go.
+5. Press **Upload all**. It counts as it goes — *“Uploading 7 of 42”* — and any
+   file it refuses is named, with the reason, beside that file.
+6. Open `/` (the Gallery). The pictures are there, with their captions.
 
-Repeat for as many as you like. **Remove** next to an entry in **Admin → Media**
-deletes it, file and all.
+**Remove** beside an entry in **Admin → Media** deletes it, file and all. Video
+plays on the page with its own controls; photographs sit in a grid and do not
+open anything when clicked — nothing to learn, nothing to break on a phone.
 
 | | |
 | --- | --- |
 | **Who sees it** | Everyone who visits the site. Captions and years are public too — do not write anything private in a caption. |
+| **Big photographs are shrunk first** | Each picture is redrawn at 1600 px on its long edge and saved as a JPEG before it leaves the browser, so a 10 MB phone photo becomes a few hundred KB. The original on your phone is untouched. Animated GIFs and video are sent as they are. |
 | **Where it is stored** | `data/media/` on the server: the files, plus `manifest.json`, which is the list of what they are. Never inside the archive, so a lost gallery never costs a family record. |
-| **Limits** | 8 MB per file and 60 items by default (`MEDIA_MAX_KB`, `MEDIA_MAX_ITEMS`). Anything that is not a photo or a video is refused; so is a file whose browser-declared type does not match one of those formats. |
-| **Files are checked before they are served** | `/media/<file>` only returns a file that the manifest lists, so a request cannot reach any other file on the server. |
-| **Free hosting wipes it** | On Render's free plan the disk is thrown away on every redeploy and restart — the gallery empties, exactly as the archive would. Add a paid disk, or run `npm run backup` after adding photos. |
+| **Limits** | 8 MB per file and 300 items by default (`MEDIA_MAX_KB`, `MEDIA_MAX_ITEMS`). 300 photographs at the shrunken size is a few hundred megabytes. Anything that is not a photo or a video is refused; so is a file whose browser-declared type does not match one of those formats. |
+| **Files are checked before they are served** | `/media/<file>` only returns a file the manifest lists, so a request cannot reach any other file on the server. |
+| **Free hosting wipes it** | On Render's free plan the disk is thrown away on every redeploy and restart — the album empties, exactly as the archive would. With a real album that is worth the paid disk (the `disk:` block is already in `render.yaml`), and `npm run backup` copies the photographs along with the records. |
 
 `MEDIA_ENABLED=false` hides the whole feature.
+
+Where the statistics went: the numbers that used to be the front page are gone
+from the menu. The tree (`/tree`), the directory (`/members`) and the stories
+(`/history`) are unchanged, and `/api/overview` still answers for anything that
+asks.
 
 ## Getting it online
 
@@ -334,7 +346,7 @@ Details: **[docs/PRIVACY.md](docs/PRIVACY.md)**.
 | Method | Path | Access | Purpose |
 | --- | --- | --- | --- |
 | `GET` | `/healthz` | public | Liveness and storage mode |
-| `GET` | `/api/overview` | public | Home statistics, generations, branches |
+| `GET` | `/api/overview` | public | Site name, statistics, generations, branches |
 | `GET` | `/api/tree` | public | Nodes + typed edges for the viewer's tier |
 | `GET` | `/api/members?q=&branch=&generation=&sort=&page=` | public | Directory |
 | `GET` | `/api/person/:personId` | public | Profile, relatives, ancestry |

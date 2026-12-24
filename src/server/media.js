@@ -55,7 +55,7 @@ function emptyManifest() {
   return { items: [] };
 }
 
-export function createMediaStore({ dir, maxBytes = 8 * 1024 * 1024, maxItems = 60 } = {}) {
+export function createMediaStore({ dir, maxBytes = 8 * 1024 * 1024, maxItems = 300 } = {}) {
   if (!dir) throw new Error('createMediaStore needs a directory.');
 
   const root = path.resolve(dir);
@@ -149,7 +149,7 @@ export function createMediaStore({ dir, maxBytes = 8 * 1024 * 1024, maxItems = 6
     return serialise(async () => {
       const manifest = await readManifest();
       if (manifest.items.length >= maxItems) {
-        throw new MediaError(`The gallery is full (${maxItems} items). Remove something first.`);
+        throw new MediaError(`The album is full (${maxItems} items). Remove something first.`);
       }
 
       const id = crypto.randomBytes(6).toString('hex');

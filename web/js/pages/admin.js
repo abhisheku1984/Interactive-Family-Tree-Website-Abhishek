@@ -571,36 +571,354 @@ function duplicatesPanel(data, reload) {
     );
   });
 }
+/**
+ * The family album an administrator fills in.
+ *
+ * Pictures are chosen in batches — a whole afternoon's photographs in one go —
+ * and each row gets its own optional caption and year. Before a picture is sent
+ * it is redrawn on a canvas at a screen-sized edge (1600px) and re-encoded as a
+ * JPEG, so a 10 MB phone photograph travels as a few hundred kilobytes and the
+ * Gallery page stays quick for relatives on a phone. Video is never re-encoded:
+ * it is sent as it is, or refused with a readable reason if it is too big.
+ *
+ * Uploads are base64 in JSON, so there is no multipart dependency on the server.
+ */
+const MAX_IMAGE_EDGE = 1600;
+const JPEG_QUALITY = 0.85;
+
+function humanSize(bytes) {
+  if (!bytes) return '';
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
+function readAsDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('That file could not be read.'));
+    reader.readAsDataURL(blob);
+  });
+}
 
 /**
- * The gallery an administrator curates for the overview page.
- *
- * Files are read in the browser and posted as base64, so there is no multipart
- * dependency on the server. The list is refreshed from the API after every
- * change, which is also how the page proves the upload really landed.
+ * Can this browser draw a picture at all? A canvas that refuses a 2D context
+ * (an old browser, a test environment) must not stop an upload: the original
+ * file is sent instead.
  */
-function mediaPanel(reload) {
-  const listWrap = h('div', { class: 'stack', style: { gap: '10px' } }, h('span', { class: 'small muted' }, 'Loading the gallery…'));
-  const status = h('div', { class: 'small muted', role: 'status' }, '');
-  const uploadButton = h('button', { class: 'btn btn--gold btn--small', type: 'button', disabled: true }, icon('upload', { size: 15 }), 'Add to the gallery');
-  const fileInput = h('input', { type: 'file', accept: 'image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm', class: 'input', 'aria-label': 'Photo or video' });
-  const captionInput = h('input', { type: 'text', class: 'input', maxLength: 200, placeholder: 'e.g. The old house at Pasarma', 'aria-label': 'Caption' });
-  const yearInput = h('input', { type: 'text', class: 'input', maxLength: 20, placeholder: 'e.g. 1974', 'aria-label': 'Year', style: { maxWidth: '120px' } });
-  let chosen = null;
+function canDrawImages() {
+  try {
+    const canvas = document.createElement('canvas');
+    return typeof canvas.getContext === 'function' && Boolean(canvas.getContext('2d'));
+  } catch {
+    return false;
+  }
+}
 
-  function readAsBase64(file) {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result || ''));
-      reader.onerror = () => reject(new Error('That file could not be read.'));
-      reader.readAsDataURL(file);
-    });
+function loadImageElement(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const image = new Image();
+    // A picture that never finishes decoding must not stall the queue: give it
+    // a few seconds, then send the file as it is.
+    const timer = setTimeout(() => {
+      URL.revokeObjectURL(url);
+      reject(new Error('That picture took too long to open.'));
+    }, 8000);
+    image.onload = () => {
+      clearTimeout(timer);
+      resolve({ image, url });
+    };
+    image.onerror = () => {
+      clearTimeout(timer);
+      URL.revokeObjectURL(url);
+      reject(new Error('That picture could not be opened.'));
+    };
+    image.src = url;
+  });
+}
+
+/**
+ * Shrink one picture to a screen-sized JPEG.
+ *
+ * Falls back to the original file whenever the browser cannot do the work
+ * (no canvas, an animated GIF we must not flatten, an image smaller than the
+ * limit already): a smaller file is a convenience, never a requirement.
+ */
+async function shrinkImage(file) {
+  if (!/^image\//.test(file.type) || file.type === 'image/gif') return { blob: file, name: file.name };
+  if (!canDrawImages()) return { blob: file, name: file.name };
+
+  let handle;
+  try {
+    handle = await loadImageElement(file);
+  } catch {
+    return { blob: file, name: file.name };
   }
 
+  try {
+    const { image } = handle;
+    const longest = Math.max(image.naturalWidth || image.width, image.naturalHeight || image.height);
+    if (!longest) return { blob: file, name: file.name };
+    const scale = Math.min(1, MAX_IMAGE_EDGE / longest);
+    // Already small enough to be sent untouched.
+    if (scale === 1 && file.size <= 1024 * 1024) return { blob: file, name: file.name };
+
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round((image.naturalWidth || image.width) * scale));
+    canvas.height = Math.max(1, Math.round((image.naturalHeight || image.height) * scale));
+    const context = canvas.getContext('2d');
+    if (!context) return { blob: file, name: file.name };
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+
+    const blob = await new Promise((resolve) => {
+      if (typeof canvas.toBlob !== 'function') return resolve(null);
+      canvas.toBlob(resolve, 'image/jpeg', JPEG_QUALITY);
+    });
+    if (!blob) return { blob: file, name: file.name };
+    // Only keep the re-encode when it actually helps.
+    if (blob.size >= file.size) return { blob: file, name: file.name };
+    return { blob, name: file.name.replace(/\.[^.]+$/, '') + '.jpg' };
+  } finally {
+    if (handle?.url) URL.revokeObjectURL(handle.url);
+  }
+}
+
+function mediaPanel(reload) {
+  const listWrap = h('div', { class: 'stack', style: { gap: '10px' } }, h('span', { class: 'small muted' }, 'Loading the gallery…'));
+  const queueWrap = h('div', { class: 'upload-queue' });
+  const status = h('div', { class: 'small muted', role: 'status' }, '');
+  const counter = h('div', { class: 'small muted', role: 'status' }, '');
+  const uploadButton = h('button', { class: 'btn btn--gold btn--small', type: 'button', disabled: true }, icon('upload', { size: 15 }), 'Upload all');
+  const clearButton = h('button', { class: 'btn btn--ghost btn--small', type: 'button', hidden: true }, 'Clear finished');
+  const fileInput = h('input', {
+    type: 'file',
+    accept: 'image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm',
+    multiple: true,
+    class: 'visually-hidden',
+    'aria-label': 'Photographs or video',
+  });
+
+  /** Files chosen but not yet sent. */
+  let staged = [];
+  let limitBytes = 8 * 1024 * 1024;
+  let running = false;
+  let sequence = 0;
+
+  const dropZone = h(
+    'div',
+    { class: 'upload-drop', role: 'button', tabindex: '0', 'aria-label': 'Choose photographs or video' },
+    icon('upload', { size: 22 }),
+    h('div', { class: 'upload-drop__title' }, 'Drop photographs here, or click to choose'),
+    h('div', { class: 'small muted' }, 'JPG, PNG, WebP, GIF · MP4, WebM · many files at once'),
+  );
+
+  function openPicker() {
+    if (!running) fileInput.click();
+  }
+
+  dropZone.addEventListener('click', openPicker);
+  dropZone.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      openPicker();
+    }
+  });
+  dropZone.addEventListener('dragover', (event) => {
+    event.preventDefault();
+    dropZone.classList.add('is-over');
+  });
+  dropZone.addEventListener('dragleave', () => dropZone.classList.remove('is-over'));
+  dropZone.addEventListener('drop', (event) => {
+    event.preventDefault();
+    dropZone.classList.remove('is-over');
+    if (!running) addFiles(event.dataTransfer?.files);
+  });
   fileInput.addEventListener('change', () => {
-    chosen = fileInput.files?.[0] || null;
-    uploadButton.disabled = !chosen;
-    status.textContent = chosen ? `${chosen.name} · ${(chosen.size / 1024 / 1024).toFixed(1)} MB` : '';
+    addFiles(fileInput.files);
+    fileInput.value = '';
+  });
+
+  function addFiles(list) {
+    const files = [...(list || [])];
+    if (!files.length) return;
+    for (const file of files) {
+      const entry = {
+        id: `q${sequence++}`,
+        file,
+        caption: '',
+        year: '',
+        state: 'ready',
+        message: '',
+        thumb: null,
+        saved: false,
+      };
+      try {
+        entry.thumb = URL.createObjectURL(file);
+      } catch {
+        entry.thumb = null;
+      }
+      staged.push(entry);
+    }
+    status.textContent = '';
+    paintQueue();
+  }
+
+  function removeStaged(id) {
+    const entry = staged.find((candidate) => candidate.id === id);
+    if (entry?.thumb) URL.revokeObjectURL(entry.thumb);
+    staged = staged.filter((candidate) => candidate.id !== id);
+    paintQueue();
+  }
+
+  function paintQueue() {
+    const pending = staged.filter((entry) => entry.state === 'ready' || entry.state === 'failed');
+    uploadButton.disabled = running || !pending.length;
+    clearButton.hidden = !staged.some((entry) => entry.saved);
+    counter.textContent = staged.length
+      ? `${staged.length} chosen${staged.some((entry) => entry.saved) ? `, ${staged.filter((entry) => entry.saved).length} uploaded` : ''}`
+      : '';
+
+    queueWrap.replaceChildren(
+      ...staged.map((entry) => {
+        const row = h(
+          'div',
+          { class: `upload-row is-${entry.state}` },
+          entry.thumb
+            ? h('img', { class: 'upload-row__thumb', src: entry.thumb, alt: '' })
+            : h('div', { class: 'upload-row__thumb upload-row__thumb--blank' }, icon('image', { size: 16 })),
+          h(
+            'div',
+            { class: 'upload-row__body' },
+            h(
+              'div',
+              { class: 'upload-row__name' },
+              entry.file.name,
+              h('span', { class: 'small muted' }, ` ${humanSize(entry.file.size)}`),
+            ),
+            h(
+              'div',
+              { class: 'upload-row__fields' },
+              h('input', {
+                class: 'input',
+                type: 'text',
+                placeholder: 'Caption (optional)',
+                maxLength: 200,
+                value: entry.caption,
+                disabled: running || entry.saved,
+                'aria-label': `Caption for ${entry.file.name}`,
+                oninput: (event) => {
+                  entry.caption = event.target.value;
+                },
+              }),
+              h('input', {
+                class: 'input',
+                type: 'text',
+                placeholder: 'Year',
+                maxLength: 20,
+                value: entry.year,
+                disabled: running || entry.saved,
+                'aria-label': `Year for ${entry.file.name}`,
+                oninput: (event) => {
+                  entry.year = event.target.value;
+                },
+              }),
+            ),
+            entry.state === 'failed' && entry.message ? h('div', { class: 'field-error' }, entry.message) : null,
+            entry.state === 'done' ? h('div', { class: 'small muted' }, 'Saved to the gallery') : null,
+          ),
+          h(
+            'div',
+            { class: 'upload-row__actions' },
+            entry.saved
+              ? h('span', { class: 'upload-row__tick', 'aria-hidden': 'true' }, icon('check', { size: 16 }))
+              : h(
+                  'button',
+                  {
+                    class: 'btn btn--ghost btn--small',
+                    type: 'button',
+                    disabled: running,
+                    onclick: () => removeStaged(entry.id),
+                  },
+                  'Remove',
+                ),
+          ),
+        );
+        return row;
+      }),
+    );
+  }
+
+  async function uploadOne(entry) {
+    entry.state = 'working';
+    entry.message = '';
+    paintQueue();
+
+    let prepared = { blob: entry.file, name: entry.file.name };
+    if (/^image\//.test(entry.file.type)) prepared = await shrinkImage(entry.file);
+
+    if (prepared.blob.size > limitBytes) {
+      entry.state = 'failed';
+      entry.message = `That file is ${humanSize(prepared.blob.size)}; the limit is ${humanSize(limitBytes)}.`;
+      paintQueue();
+      return false;
+    }
+
+    const data = await readAsDataUrl(prepared.blob);
+    try {
+      await api.adminAddMedia({
+        filename: prepared.name,
+        mimeType: prepared.blob.type || entry.file.type,
+        data,
+        caption: entry.caption,
+        year: entry.year,
+      });
+      entry.state = 'done';
+      entry.saved = true;
+      return true;
+    } catch (error) {
+      entry.state = 'failed';
+      entry.message = error.message;
+      return false;
+    } finally {
+      paintQueue();
+    }
+  }
+
+  uploadButton.addEventListener('click', async () => {
+    const pending = staged.filter((entry) => entry.state === 'ready' || entry.state === 'failed');
+    if (!pending.length || running) return;
+
+    running = true;
+    uploadButton.disabled = true;
+    let done = 0;
+    let failed = 0;
+    try {
+      for (const [index, entry] of pending.entries()) {
+        status.textContent = `Uploading ${index + 1} of ${pending.length}: ${entry.file.name}`;
+        const ok = await uploadOne(entry);
+        if (ok) done += 1;
+        else failed += 1;
+      }
+    } finally {
+      running = false;
+      status.textContent = failed
+        ? `${done} uploaded, ${failed} could not be added — the reason is beside each one.`
+        : `${done} uploaded.`;
+      paintQueue();
+      await paintList();
+    }
+
+    if (done) {
+      toast(`${done} ${done === 1 ? 'picture' : 'pictures'} added to the album.`, { type: 'success' });
+      await reload();
+    }
+  });
+
+  clearButton.addEventListener('click', () => {
+    for (const entry of staged) if (entry.saved && entry.thumb) URL.revokeObjectURL(entry.thumb);
+    staged = staged.filter((entry) => !entry.saved);
+    paintQueue();
   });
 
   async function paintList() {
@@ -611,27 +929,24 @@ function mediaPanel(reload) {
       listWrap.replaceChildren(h('span', { class: 'field-error' }, error.message));
       return;
     }
+    if (typeof payload.maxBytes === 'number') limitBytes = payload.maxBytes;
     if (!payload.items.length) {
-      listWrap.replaceChildren(h('span', { class: 'small muted' }, 'Nothing in the gallery yet. The overview page shows nothing until you add a photo.'));
+      listWrap.replaceChildren(h('span', { class: 'small muted' }, 'Nothing in the album yet. The Gallery page shows its own “no photographs yet” message until you add one.'));
       return;
     }
     listWrap.replaceChildren(
       ...payload.items.map((item) =>
         h(
           'div',
-          { class: 'toolbar', style: { gap: '12px', alignItems: 'center', justifyContent: 'space-between' } },
+          { class: 'upload-row' },
+          item.kind === 'video'
+            ? h('div', { class: 'upload-row__thumb upload-row__thumb--blank' }, 'Video')
+            : h('img', { src: item.url, alt: '', class: 'upload-row__thumb' }),
           h(
             'div',
-            { style: { display: 'flex', gap: '12px', alignItems: 'center', minWidth: 0 } },
-            item.kind === 'video'
-              ? h('span', { class: 'person-chip' }, 'Video')
-              : h('img', { src: item.url, alt: '', width: '64', height: '48', style: { objectFit: 'cover', borderRadius: '6px' } }),
-            h(
-              'div',
-              { style: { minWidth: 0 } },
-              h('div', { style: { fontWeight: 600 } }, item.caption || '(no caption)'),
-              h('div', { class: 'tiny muted' }, [item.year, item.kind === 'video' ? 'video' : 'photo'].filter(Boolean).join(' · ')),
-            ),
+            { class: 'upload-row__body' },
+            h('div', { class: 'upload-row__name' }, item.caption || '(no caption)'),
+            h('div', { class: 'tiny muted' }, [item.year, item.kind === 'video' ? 'video' : 'photo'].filter(Boolean).join(' · ')),
           ),
           h(
             'button',
@@ -641,8 +956,8 @@ function mediaPanel(reload) {
               onclick: async (event) => {
                 const button = event.currentTarget;
                 const ok = await confirmDialog({
-                  title: 'Remove from the gallery?',
-                  message: 'The photo or video is deleted from this server. The family records are not touched.',
+                  title: 'Remove from the album?',
+                  message: 'The photograph or video is deleted from this server. The family records are not touched.',
                   confirmLabel: 'Remove',
                   danger: true,
                 });
@@ -650,7 +965,7 @@ function mediaPanel(reload) {
                 button.disabled = true;
                 try {
                   await api.adminRemoveMedia(item.id);
-                  toast('Removed from the gallery.', { type: 'success' });
+                  toast('Removed from the album.', { type: 'success' });
                   await paintList();
                   await reload();
                 } catch (error) {
@@ -666,58 +981,29 @@ function mediaPanel(reload) {
     );
   }
 
-  uploadButton.onclick = async () => {
-    if (!chosen) return;
-    uploadButton.disabled = true;
-    status.textContent = 'Uploading…';
-    try {
-      const data = await readAsBase64(chosen);
-      await api.adminAddMedia({
-        filename: chosen.name,
-        mimeType: chosen.type,
-        data,
-        caption: captionInput.value,
-        year: yearInput.value,
-      });
-      toast('Added to the gallery.', { type: 'success' });
-      chosen = null;
-      fileInput.value = '';
-      captionInput.value = '';
-      yearInput.value = '';
-      status.textContent = '';
-      await paintList();
-    } catch (error) {
-      status.textContent = '';
-      toast(error.message, { type: 'error', timeout: 9000 });
-      uploadButton.disabled = false;
-    }
-  };
-
   paintList();
+  paintQueue();
 
   return [
     h(
       'div',
       { class: 'card stack' },
-      h('h3', {}, 'Photos and a video for the overview page'),
+      h('h3', {}, 'Add photographs and video'),
       h(
         'p',
         { class: 'small muted', style: { margin: 0 } },
-        'These appear on the home page under “From the family album”, for everyone who visits. JPG, PNG, WebP, GIF, MP4 or WebM. The files are stored on this server next to the archive — include them in your backups.',
+        'These appear on the Gallery page — the front page of the site — for everyone who visits. Big photographs are shrunk to a screen size before they are sent, so uploading from a phone is quick. Video is uploaded as it is.',
       ),
-      h('div', { class: 'field' }, h('label', {}, 'File'), fileInput),
-      h(
-        'div',
-        { class: 'field-row', style: { display: 'flex', gap: '12px', flexWrap: 'wrap' } },
-        h('div', { class: 'field', style: { flex: '1 1 260px' } }, h('label', {}, 'Caption'), captionInput),
-        h('div', { class: 'field' }, h('label', {}, 'Year'), yearInput),
-      ),
-      h('div', { class: 'toolbar' }, uploadButton),
+      dropZone,
+      fileInput,
+      queueWrap,
+      h('div', { class: 'toolbar', style: { alignItems: 'center' } }, uploadButton, clearButton, counter),
       status,
     ),
-    h('div', { class: 'card stack' }, h('h3', {}, 'In the gallery'), listWrap),
+    h('div', { class: 'card stack' }, h('h3', {}, 'In the album'), listWrap),
   ];
 }
+
 
 function setupPanel(data, reload) {
   const backupStatus = h('div', { class: 'small muted' }, 'Checking backup settings…');
