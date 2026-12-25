@@ -161,9 +161,18 @@ export function createSupabaseAdapter({
         { status: response.status, detail },
       );
     }
-    if (response.status === 401 || response.status === 403) {
+    // 401 and 403 are different failures and deserve different sentences: the
+    // first is the key, the second is what the key is allowed to touch. Reporting
+    // both as "rejected the key" sent a reader looking in the wrong place.
+    if (response.status === 403 || /permission denied/i.test(detail) || /"code"\s*:\s*"42501"/.test(detail)) {
       throw upstream(
-        `Supabase rejected the key while ${what}. Check SUPABASE_SERVICE_ROLE_KEY belongs to this project (a service_role key, or a secret key starting sb_secret_) and that SUPABASE_URL is the same project's URL.`,
+        `The key was accepted, but the database refused access while ${what}. Run the SQL in docs/supabase-schema.sql in the Supabase SQL Editor, then reload.`,
+        { status: response.status, detail },
+      );
+    }
+    if (response.status === 401) {
+      throw upstream(
+        `Supabase rejected the key while ${what}. Copy the secret key again from Project Settings → API Keys into SUPABASE_SERVICE_ROLE_KEY, and check SUPABASE_URL is the same project. Use Admin → Setup → Test the connection for the details.`,
         { status: response.status, detail },
       );
     }

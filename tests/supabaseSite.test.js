@@ -118,6 +118,28 @@ test('the storage card says the records are safe, because they are not on this d
   assert.match(report.records.where, /Supabase database/);
 });
 
+test('the Setup card can ask the database why it is unhappy, and say what to do', async () => {
+  const admin = await signIn('admin');
+  const response = await fetch(`${base}/api/admin/supabase-check`, { headers: { cookie: admin.cookie } });
+  const report = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(report.verdict, 'ok');
+  assert.equal(report.configured, true);
+  assert.deepEqual(report.checks.map((check) => check.id), ['people', 'relationships']);
+
+  // The report is destined for a screenshot in a chat window, so the key itself
+  // must never be in it — only its shape and length.
+  assert.equal(JSON.stringify(report).includes(FAKE_SERVICE_KEY), false);
+});
+
+test('the connection check is administrator-only', async () => {
+  const family = await signIn('family');
+  const response = await fetch(`${base}/api/admin/supabase-check`, { headers: { cookie: family.cookie } });
+  assert.equal(response.status, 401);
+  assert.equal((await response.json()).error?.code, 'auth_required');
+});
+
 test('an administrator adds a person straight into the database', async () => {
   const admin = await signIn('admin');
   const created = await admin.post('/api/contribute', {

@@ -3,6 +3,7 @@ import { config } from '../config.js';
 import { asyncHandler, requireCsrf, requireTier } from '../middleware.js';
 import { badRequest } from '../lib/errors.js';
 import { storageReport } from '../storage.js';
+import { checkSupabase } from '../supabaseCheck.js';
 
 export function createAdminRouter(repo) {
   const router = express.Router();
@@ -85,6 +86,24 @@ export function createAdminRouter(repo) {
   router.get('/storage', (req, res) => {
     res.json(storageReport(config));
   });
+
+  /**
+   * Ask Supabase what it thinks, one endpoint at a time. The site's own error
+   * collapses every refusal into one sentence; this says which one it is.
+   */
+  router.get(
+    '/supabase-check',
+    asyncHandler(async (req, res) => {
+      const report = await checkSupabase({
+        url: config.supabase.url,
+        serviceRoleKey: config.supabase.serviceRoleKey,
+        peopleTable: config.supabase.peopleTable,
+        relationshipsTable: config.supabase.relationshipsTable,
+        bucket: config.supabase.mediaBucket,
+      });
+      res.json({ ...report, mode: config.sheets.mode, mediaBackend: config.media.backend });
+    }),
+  );
 
   router.get(
     '/overview',

@@ -1307,6 +1307,7 @@ function storageCard(storage) {
     verdict(storage.records, 'Family records'),
     verdict(storage.photos, 'Photographs'),
     verdict(storage.approvals, 'Waiting approvals'),
+    connectionCheck(),
     storage.perishable
       ? h(
           'p',
@@ -1314,6 +1315,82 @@ function storageCard(storage) {
           'The warning at the top of this dashboard repeats until this is fixed. Ask for “attach a persistent disk” if you would rather not change how the site stores records.',
         )
       : null,
+  );
+}
+
+/**
+ * "Is the database actually reachable, and if not, why?"
+ *
+ * The site has one sentence for every refusal from Supabase, which is how a
+ * correct key and a missing table end up looking identical. This asks the
+ * project directly and prints its own answer, so a screenshot of this card is
+ * enough to diagnose it — no terminal, no log hunting.
+ */
+function connectionCheck() {
+  const out = h('div', { style: { marginTop: '10px' } });
+  const button = h(
+    'button',
+    { class: 'btn btn--ghost btn--small', type: 'button' },
+    icon('sync', { size: 15 }),
+    'Test the connection',
+  );
+
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    out.replaceChildren(h('p', { class: 'small muted' }, 'Asking Supabase…'));
+    try {
+      out.replaceChildren(connectionReport(await api.adminSupabaseCheck()));
+    } catch (error) {
+      out.replaceChildren(h('p', { class: 'small' }, `The check could not run: ${error.message}`));
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  return h('div', {}, h('div', { class: 'toolbar', style: { marginTop: '4px' } }, button), out);
+}
+
+/** The report, as words rather than a JSON dump. Never renders the key itself. */
+function connectionReport(report) {
+  const keyWords = {
+    missing: 'no key set',
+    secret: 'a secret key (sb_secret_…)',
+    'legacy-jwt': 'a legacy service_role key (eyJ…)',
+    publishable: 'a publishable key — this one cannot be used by the server',
+    'unknown-sb': 'an unrecognised sb_ key',
+    unknown: 'a key in no format this site knows',
+  };
+
+  const keyText = `${keyWords[report.key?.shape] || 'unknown'}, ${report.key?.length || 0} characters`;
+  const healthy = report.verdict === 'ok';
+
+  const row = (check) =>
+    h(
+      'div',
+      { style: { marginBottom: '6px' } },
+      h('span', { class: 'small muted' }, `${check.label}: `),
+      h('span', { class: 'small' }, check.status ? `HTTP ${check.status}` : 'no answer'),
+      h(
+        'span',
+        { class: `badge ${check.ok ? 'badge--ok' : 'badge--warn'}`, style: { marginLeft: '8px' } },
+        check.ok ? 'works' : check.verdict.replace(/-/g, ' '),
+      ),
+      check.message ? h('div', { class: 'small muted' }, `Supabase said: ${check.message}`) : null,
+      check.hint ? h('div', { class: 'small muted' }, `Hint: ${check.hint}`) : null,
+    );
+
+  return h(
+    'div',
+    { class: 'card stack', style: { background: 'var(--surface-2, transparent)' } },
+    h(
+      'p',
+      { style: { margin: 0 } },
+      h('span', { class: `badge ${healthy ? 'badge--ok' : 'badge--warn'}` }, healthy ? 'connected' : 'not connected'),
+      h('span', { class: 'small muted', style: { marginLeft: '8px' } }, `Project: ${report.url?.projectRef || 'unknown'}`),
+    ),
+    h('p', { class: 'small', style: { margin: '4px 0' } }, `Key in use: ${keyText}.`),
+    ...(report.checks || []).map(row),
+    h('p', { class: 'small', style: { margin: '6px 0 0', maxWidth: '70ch' } }, report.advice || ''),
   );
 }
 
