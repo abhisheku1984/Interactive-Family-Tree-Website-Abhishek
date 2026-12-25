@@ -18,6 +18,7 @@ import { createContributeRouter } from './routes/contribute.js';
 import { createStatusRouter } from './routes/status.js';
 import { createClientLogRouter } from './routes/clientLog.js';
 import { createGithubBackup, createBackupScheduler } from './lib/github.js';
+import { createContentStore } from './content.js';
 import { createMediaStore } from './media.js';
 import { createSupabaseMediaStore } from './mediaSupabase.js';
 import { createReviewStore } from './review.js';
@@ -64,8 +65,16 @@ export function createApp({ repo }) {
   app.locals.backups = backups;
   app.locals.backup = backup;
 
-  // Photos and video for the overview page. Created lazily by the store, so an
-  // untouched gallery costs nothing on disk.
+  // Editable page text. Reads through a small cache, so a busy page does not ask
+  // Supabase for the same sentences on every request.
+  const contentStore = createContentStore({
+    url: config.sheets.mode === 'supabase' ? config.supabase.url : '',
+    serviceRoleKey: config.sheets.mode === 'supabase' ? config.supabase.serviceRoleKey : '',
+    file: config.content.file,
+    table: config.content.table,
+  });
+  app.locals.content = contentStore;
+
   // Photographs go to Supabase Storage when a bucket is configured for the
   // project, and to the local folder otherwise. The gallery does not care which:
   // both stores answer the same four calls.

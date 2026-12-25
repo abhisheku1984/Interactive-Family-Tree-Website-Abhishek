@@ -1,6 +1,7 @@
 import { api } from '../api.js';
 import { rememberMeta, state } from '../state.js';
 import { h, spinner, errorState, pageTitle, icon, emptyState, debounce, toast } from '../ui.js';
+import { content } from '../content.js';
 import { createTreeView } from '../tree/view.js';
 import { personCard } from '../components/cards.js';
 
@@ -241,14 +242,18 @@ export async function renderTree({ main, search }) {
         h(
           'div',
           {},
-          h('div', { class: 'eyebrow' }, 'Generations'),
-          h('h1', { style: { fontSize: 'clamp(1.6rem, 3vw, 2.1rem)', margin: 0 } }, 'Family tree'),
+          h('div', { class: 'eyebrow' }, content('tree.eyebrow', 'Generations')),
+          h('h1', { style: { fontSize: 'clamp(1.6rem, 3vw, 2.1rem)', margin: 0 } }, content('tree.title', 'Family tree')),
           h(
             'p',
             { class: 'muted small', style: { margin: '6px 0 0' } },
-            state.tier === 'admin'
-              ? 'Drag to pan, scroll to zoom, and use the search box to find someone. Dashed cards are ancestors whose names were never recorded. “Arrange boxes” lets you set the left-to-right order.'
-              : 'Drag to pan, scroll to zoom, and use the search box to find someone. Dashed cards are ancestors whose names were never recorded.',
+            content(
+              'tree.hint',
+              'Drag to pan, scroll to zoom, and use the search box to find someone. Dashed cards are ancestors whose names were never recorded.',
+            ) +
+              (state.tier === 'admin'
+                ? ' “Arrange boxes” lets you set the left-to-right order.'
+                : ''),
           ),
         ),
       ),

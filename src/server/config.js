@@ -155,6 +155,14 @@ export const config = Object.freeze({
     familyName: read('FAMILY_NAME', ''),
   }),
 
+  // The words on the site, editable by the administrator and kept out of the
+  // application folder so a deploy cannot reset them. Supabase when the project
+  // is configured, a JSON file otherwise.
+  content: Object.freeze({
+    file: path.resolve(ROOT_DIR, read('CONTENT_FILE', './data/content.json')),
+    table: read('SUPABASE_CONTENT_TABLE', 'site_content'),
+  }),
+
   sheets: Object.freeze({
     mode: sheetsMode,
     spreadsheetId: read('SPREADSHEET_ID', ''),

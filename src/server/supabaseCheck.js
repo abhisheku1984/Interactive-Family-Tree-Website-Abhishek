@@ -167,9 +167,12 @@ export async function checkSupabase({
 
   if (bucket) {
     // Listing is the cheapest way to prove the bucket exists without writing.
+    // Storage's list endpoint requires a `prefix`; without it Supabase answers
+    // 400 "body must have required property 'prefix'", which read as a failure
+    // of the bucket while the bucket was perfectly fine.
     await ask('bucket', `The ${bucket} storage bucket`, `/storage/v1/object/list/${bucket}`, {
       method: 'POST',
-      body: '{}',
+      body: JSON.stringify({ prefix: '', limit: 1, offset: 0 }),
     });
   }
 

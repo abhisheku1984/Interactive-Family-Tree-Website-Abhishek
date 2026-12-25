@@ -5,7 +5,7 @@ import { api } from './api.js';
 import { setSessionToken } from './api.js';
 import { applySession, loadSession, state, subscribe, tierLabel } from './state.js';
 import { defineRoutes, installLinkHandler, render, navigate, activeRoutePattern } from './router.js';
-import { h, s, icon, toast, showModal, openInNewTabHint, isEmbedded } from './ui.js';
+import { h, s, icon, toast, showModal, openInNewTabHint, isEmbedded, effectiveSiteName } from './ui.js';
 import { renderGallery } from './pages/gallery.js';
 import { renderTree } from './pages/tree.js';
 import { renderMembers } from './pages/members.js';
@@ -13,6 +13,7 @@ import { renderPerson } from './pages/person.js';
 import { renderHistory } from './pages/history.js';
 import { renderUpdate } from './pages/update.js';
 import { renderAdmin } from './pages/admin.js';
+import { loadContent } from './content.js';
 
 /** Build id baked into the HTML by the server; used to detect stale tabs. */
 const PAGE_BUILD = (() => {
@@ -61,7 +62,7 @@ function renderHeader() {
   const header = document.getElementById('site-header');
   if (!header) return;
 
-  const siteName = state.meta?.site?.name || 'Family Heritage Archive';
+  const siteName = effectiveSiteName(state.meta?.site?.name) || 'Family Heritage Archive';
   const familyName = state.meta?.site?.familyName || '';
   const active = activeRoutePattern();
 
@@ -244,7 +245,9 @@ async function boot() {
   });
   subscribe(() => renderHeader());
 
-  await loadSession();
+  // The site's words come first: the ticker is on screen from the first paint,
+  // and pages read their headings while they render.
+  await Promise.all([loadSession(), loadContent()]);
   renderHeader();
   renderFooter();
   await render();

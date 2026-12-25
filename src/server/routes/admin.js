@@ -4,6 +4,7 @@ import { asyncHandler, requireCsrf, requireTier } from '../middleware.js';
 import { badRequest } from '../lib/errors.js';
 import { storageReport } from '../storage.js';
 import { checkSupabase } from '../supabaseCheck.js';
+import { CONTENT_GROUPS } from '../../../web/js/content-defaults.js';
 
 export function createAdminRouter(repo) {
   const router = express.Router();
@@ -91,6 +92,37 @@ export function createAdminRouter(repo) {
    * Ask Supabase what it thinks, one endpoint at a time. The site's own error
    * collapses every refusal into one sentence; this says which one it is.
    */
+  /**
+   * The page-text editor. The fields come from the shared defaults module, so
+   * the screen offers exactly the keys the pages read — no more, no less.
+   */
+  router.get(
+    '/content',
+    asyncHandler(async (req, res) => {
+      const store = req.app.locals.content;
+      const state = store ? await store.read({ fresh: true }) : { values: {}, overrides: {}, updatedAt: null };
+      res.json({
+        groups: CONTENT_GROUPS,
+        values: state.values,
+        overrides: state.overrides,
+        updatedAt: state.updatedAt,
+        backend: store?.backend || 'none',
+      });
+    }),
+  );
+
+  router.put(
+    '/content',
+    requireCsrf(),
+    asyncHandler(async (req, res) => {
+      const store = req.app.locals.content;
+      if (!store) return res.status(503).json({ error: { code: 'content_unavailable', message: 'Page text cannot be saved on this server.' } });
+      const patch = req.body && typeof req.body === 'object' ? (req.body.values ?? req.body) : {};
+      const saved = await store.save(patch);
+      res.json({ ok: true, values: saved.values, overrides: saved.overrides, updatedAt: saved.updatedAt });
+    }),
+  );
+
   router.get(
     '/supabase-check',
     asyncHandler(async (req, res) => {

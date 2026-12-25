@@ -7,6 +7,7 @@
  */
 import { h, avatar, icon, pageTitle, toast, emptyState, openInNewTabHint, displayName } from '../ui.js';
 import { sectionHead, callout } from '../components/cards.js';
+import { content } from '../content.js';
 import {
   field,
   textInput,
@@ -142,7 +143,7 @@ function tabButton(label, active, onClick) {
 }
 
 export async function renderUpdate({ main, search }) {
-  pageTitle('Update family information');
+  pageTitle(content('update.title', 'Update family information'));
 
   let caps = null;
   try {
@@ -156,7 +157,11 @@ export async function renderUpdate({ main, search }) {
       h(
         'div',
         { class: 'container', style: { paddingTop: '40px', maxWidth: '760px' } },
-        sectionHead({ eyebrow: 'Contribute', title: 'Update family information', level: 1 }),
+        sectionHead({
+          eyebrow: content('update.eyebrow', 'Contribute'),
+          title: content('update.title', 'Update family information'),
+          level: 1,
+        }),
         callout({
           type: 'warn',
           title: 'Editing from the website is switched off',
@@ -178,10 +183,13 @@ export async function renderUpdate({ main, search }) {
         'div',
         { class: 'container', style: { paddingTop: '40px', maxWidth: '760px' } },
         sectionHead({
-          eyebrow: 'Contribute',
-          title: 'Update family information',
+          eyebrow: content('update.eyebrow', 'Contribute'),
+          title: content('update.title', 'Update family information'),
           level: 1,
-          description: 'Each family has one shared access code. It keeps the archive editable by relatives while keeping strangers out.',
+          description: content(
+            'update.note',
+            'Each family has one shared access code. It keeps the archive editable by relatives while keeping strangers out.',
+          ),
         }),
         h(
           'div',
@@ -1154,8 +1162,8 @@ export async function renderUpdate({ main, search }) {
       'div',
       { class: 'container', style: { paddingTop: '34px', paddingBottom: '60px', maxWidth: '980px' } },
       sectionHead({
-        eyebrow: 'Contribute',
-        title: 'Update family information',
+        eyebrow: content('update.eyebrow', 'Contribute'),
+        title: content('update.title', 'Update family information'),
         level: 1,
         description:
           caps && caps.autoVerify === false

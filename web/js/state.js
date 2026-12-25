@@ -3,7 +3,7 @@
  * Server responses are the source of truth; this only mirrors them.
  */
 import { api, setCsrfToken, setSessionToken, restoreSessionToken } from './api.js';
-import { setSiteName } from './ui.js';
+import { setSiteName, effectiveSiteName } from './ui.js';
 
 const listeners = new Set();
 
@@ -76,9 +76,8 @@ export function rememberMeta(meta) {
     }
   }
 
-  if (meta.site?.name) {
-    setSiteName(meta.site.name);
-  }
+  const name = effectiveSiteName(meta.site?.name);
+  if (name) setSiteName(name);
 
   // Let the shell re-render the header/footer now that the site name is known.
   document.dispatchEvent(new CustomEvent('meta:updated'));
