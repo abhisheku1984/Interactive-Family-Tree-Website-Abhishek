@@ -23,8 +23,10 @@ services:
         value: The Pasarma Upadhyay Family
       - key: FAMILY_NAME
         value: Pasarma, Gopalganj, Bihar
-      # local = the JSON file on this server. Switch to service-account and set
-      # SPREADSHEET_ID if the archive should live in a Google Sheet instead.
+      # local = the JSON file on this server, which the free plan erases on every
+      # deploy. Set this to supabase (with SUPABASE_URL and
+      # SUPABASE_SERVICE_ROLE_KEY) so the records live in a database instead —
+      # see docs/SUPABASE.md. service-account + SPREADSHEET_ID also works.
       - key: SHEETS_MODE
         value: local
       - key: LOCAL_DATA_FILE

@@ -26,6 +26,7 @@ const MODE_LABEL = {
   local: 'a file on this server',
   'service-account': 'the Google Sheet',
   'apps-script': 'the Google Sheet',
+  supabase: 'the Supabase database',
 };
 
 function appearsDurable(cfg, { outsideAppFolder, separateFilesystem, modeIsRemote }) {
@@ -77,6 +78,12 @@ export function storageReport(cfg) {
     ? `The family records live in ${MODE_LABEL[cfg.sheets.mode]}, not on this server, so a deploy cannot touch them.`
     : `The family records are in ${cfg.sheets?.localFile || 'a file'} on a disk that is not rebuilt with the site.`;
 
+  if (cfg.sheets?.mode === 'supabase') {
+    detail =
+      'The family records live in the Supabase database, and photographs are kept in Supabase Storage when SUPABASE_MEDIA_BUCKET is set. ' +
+      'A deploy cannot touch either. One thing to know: the free Supabase plan pauses a project after about a week with no visits — the records are safe, and one click in the Supabase dashboard resumes it.';
+  }
+
   if (!recordsSafe) {
     headline = `Your archive is on ${hostName ? `${hostName}'s` : 'a'} temporary disk — every deploy erases it.`;
     detail =
@@ -108,9 +115,9 @@ export function storageReport(cfg) {
     // What the admin can do about it, in the order worth doing it.
     fixes: perishable
       ? [
-          'Attach a persistent disk in the hosting dashboard, mounted at /var/data.',
-          'Set LOCAL_DATA_FILE=/var/data/family.json and MEDIA_DIR=/var/data/media, then redeploy.',
-          'Until then, use Download JSON backup after every editing session — and keep the file somewhere outside this service (Drive, mail, a phone).',
+          'Attach a persistent disk in the hosting dashboard, mounted at /var/data, and set LOCAL_DATA_FILE=/var/data/family.json and MEDIA_DIR=/var/data/media.',
+          'Or move the records into a database that is not on this disk: set SHEETS_MODE=supabase with SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY (see docs/SUPABASE.md).',
+          'Until either is done, use Download JSON backup after every editing session — and keep the file somewhere outside this service (Drive, mail, a phone).',
         ]
       : [],
     // Kept for the client so it does not have to know the rules.

@@ -209,6 +209,21 @@ export const config = Object.freeze({
     reviewLimit: Math.max(1, readInt('REVIEW_MAX_ITEMS', 500)),
   }),
 
+  /**
+   * Supabase: the archive in Postgres, photographs in Storage.
+   *
+   * The service_role key is a master key that bypasses every row level security
+   * policy. It is read from the environment and is never sent to the browser,
+   * logged, or included in any error message.
+   */
+  supabase: Object.freeze({
+    url: read('SUPABASE_URL', '').replace(/\/+$/, ''),
+    serviceRoleKey: read('SUPABASE_SERVICE_ROLE_KEY', ''),
+    peopleTable: read('SUPABASE_PEOPLE_TABLE', 'people'),
+    relationshipsTable: read('SUPABASE_RELATIONSHIPS_TABLE', 'relationships'),
+    mediaBucket: read('SUPABASE_MEDIA_BUCKET', ''),
+  }),
+
   // Optional: commit a copy of the archive into a (private) GitHub repository.
   github: Object.freeze({
     backupRepo: read('GITHUB_BACKUP_REPO', ''),
@@ -265,10 +280,24 @@ export const config = Object.freeze({
 export function validateConfig(cfg = config) {
   const problems = [];
 
-  if (!['local', 'service-account', 'apps-script'].includes(cfg.sheets.mode)) {
+  if (!['local', 'service-account', 'apps-script', 'supabase'].includes(cfg.sheets.mode)) {
     problems.push(
-      `SHEETS_MODE="${cfg.sheets.mode}" is not recognised. Use "local" (data stored on this server), "service-account", or "apps-script".`,
+      `SHEETS_MODE="${cfg.sheets.mode}" is not recognised. Use "local" (data stored on this server), "supabase", "service-account", or "apps-script".`,
     );
+  }
+
+  if (cfg.sheets.mode === 'supabase') {
+    if (!cfg.supabase.url) {
+      problems.push('SHEETS_MODE=supabase requires SUPABASE_URL (Project Settings -> API -> Project URL).');
+    }
+    if (!cfg.supabase.serviceRoleKey) {
+      problems.push(
+        'SHEETS_MODE=supabase requires SUPABASE_SERVICE_ROLE_KEY (Project Settings -> API -> service_role key). It is a master key: set it in the hosting dashboard, never in the repository.',
+      );
+    }
+    if (cfg.supabase.url && !/^https:\/\//.test(cfg.supabase.url)) {
+      problems.push('SUPABASE_URL must start with https:// (for example https://abcdefgh.supabase.co).');
+    }
   }
 
   if (cfg.sheets.mode === 'service-account') {

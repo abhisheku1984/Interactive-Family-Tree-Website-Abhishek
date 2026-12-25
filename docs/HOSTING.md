@@ -65,6 +65,9 @@ ephemeral: every deploy, restart or idle wake-up starts with an empty
 archive was lost once. **The full click-by-click, with what each screen says, is
 in [KEEPING-DATA.md](KEEPING-DATA.md).** Two ways out:
 
+* **Put the records in Supabase** — free, and the records stop depending on this
+  server at all: **[SUPABASE.md](SUPABASE.md)**. Photographs stay on the disk for
+  now; the storage card says so.
 * **Put the archive in a Google Sheet** — follow **[GOOGLE-SETUP.md](GOOGLE-SETUP.md)**,
   then set `SHEETS_MODE=service-account`, `SPREADSHEET_ID` and
   `GOOGLE_APPLICATION_CREDENTIALS` in the Render dashboard. The sheet is the
