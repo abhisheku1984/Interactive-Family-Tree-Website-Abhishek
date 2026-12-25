@@ -24,6 +24,7 @@
  *    Postgres function that swaps both tables inside a single transaction, so a
  *    failed import cannot leave half an archive behind.
  */
+import { serviceRoleHeaders } from '../../lib/supabaseAuth.js';
 import { upstream } from '../../lib/errors.js';
 import { logger } from '../../lib/logger.js';
 import { PEOPLE_HEADERS, RELATIONSHIP_HEADERS } from '../schema.js';
@@ -133,14 +134,13 @@ export function createSupabaseAdapter({
     }
   }
 
+  // A new-style `sb_secret_…` key must go on `apikey` only; see lib/supabaseAuth.js.
   function headers(extra = {}) {
-    return {
-      apikey: serviceRoleKey,
-      authorization: `Bearer ${serviceRoleKey}`,
+    return serviceRoleHeaders(serviceRoleKey, {
       accept: 'application/json',
       'content-type': 'application/json',
       ...extra,
-    };
+    });
   }
 
   /**
@@ -163,7 +163,7 @@ export function createSupabaseAdapter({
     }
     if (response.status === 401 || response.status === 403) {
       throw upstream(
-        `Supabase rejected the key while ${what}. Check SUPABASE_SERVICE_ROLE_KEY is the service_role key for this project.`,
+        `Supabase rejected the key while ${what}. Check SUPABASE_SERVICE_ROLE_KEY belongs to this project (a service_role key, or a secret key starting sb_secret_) and that SUPABASE_URL is the same project's URL.`,
         { status: response.status, detail },
       );
     }

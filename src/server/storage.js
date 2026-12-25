@@ -61,7 +61,8 @@ export function storageReport(cfg) {
   const photosSafe = appearsDurable(cfg, {
     outsideAppFolder: cfg.storage?.mediaOutsideAppFolder,
     separateFilesystem: cfg.storage?.mediaOnSeparateDisk,
-    modeIsRemote: false,
+    // Photographs in a Supabase bucket are not on this disk at all.
+    modeIsRemote: cfg.media?.backend === 'supabase',
   });
   // A waiting family edit is also a file on this disk; losing it is not the same
   // as losing the archive, but the admin should know it goes too.
@@ -80,7 +81,9 @@ export function storageReport(cfg) {
 
   if (cfg.sheets?.mode === 'supabase') {
     detail =
-      'The family records live in the Supabase database, and photographs are kept in Supabase Storage when SUPABASE_MEDIA_BUCKET is set. ' +
+      (cfg.media?.backend === 'supabase'
+        ? 'The family records live in the Supabase database and the photographs in Supabase Storage. '
+        : 'The family records live in the Supabase database; the photographs are still on this server. ') +
       'A deploy cannot touch either. One thing to know: the free Supabase plan pauses a project after about a week with no visits — the records are safe, and one click in the Supabase dashboard resumes it.';
   }
 
