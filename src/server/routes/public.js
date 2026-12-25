@@ -5,6 +5,21 @@ import { badRequest } from '../lib/errors.js';
 export function createPublicRouter(repo) {
   const router = express.Router();
 
+  /**
+   * The words the site shows. Public on purpose: headings and the notice are
+   * what a visitor reads before signing in, and none of it is family data.
+   */
+  router.get(
+    '/content',
+    asyncHandler(async (req, res) => {
+      const store = req.app.locals.content;
+      if (!store) return res.json({ values: {}, overrides: {}, updatedAt: null });
+      const state = await store.read();
+      res.setHeader('Cache-Control', 'no-cache');
+      res.json({ values: state.values, updatedAt: state.updatedAt });
+    }),
+  );
+
   router.get(
     '/overview',
     asyncHandler(async (req, res) => {

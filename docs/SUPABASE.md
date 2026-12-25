@@ -92,6 +92,32 @@ still there, untouched.
 
 ---
 
+## Changing the words on the site
+
+Headings, the sentence under each title, the site name and the **scrolling
+notice** (English and Hindi) are editable without touching code:
+
+1. **Admin → Pages**.
+2. Change anything. The boxes are grouped by the page they appear on.
+3. Click **Save and publish**. Every visitor sees it on their next page view; no
+   redeploy, and nothing to install.
+
+Details worth knowing:
+
+* The text is kept in a **`site_content`** table in Supabase, so a deploy cannot
+  reset it. If `site_content` does not exist, run `docs/supabase-schema.sql`
+  again — it creates the table and the grants.
+* **Empty a box to restore the built-in wording.** That is the undo; there is no
+  version history to hunt through.
+* The scrolling notice stays visible on every page in both languages no matter
+  what you type. You are editing its words, not whether it appears.
+* If the site cannot reach Supabase, pages fall back to the built-in wording
+  rather than going blank. A paused project never empties the site.
+* Nothing typed there can become markup — it is inserted as plain text — so a
+  stray `<` or `&` is harmless.
+* `{family}` in a value is replaced with the site name, which is useful in the
+  gallery title.
+
 ## Day to day
 
 * **Everything works as before.** Relatives use the family code, edits wait in
@@ -175,6 +201,9 @@ Nothing here is a one-way door.
 | *Supabase is not configured* | `SUPABASE_URL` or `SUPABASE_SERVICE_ROLE_KEY` is missing from the environment |
 | *Supabase rejected the key* | The key is not for this project, or it is a **publishable** (`sb_publishable_…`) or `anon` key. Use the **secret** key (`sb_secret_…`) or the legacy `service_role` one |
 | *The key was accepted, but the database refused access* | Not a key problem. Run the SQL in `docs/supabase-schema.sql` again, then reload |
+| *DELETE requires a WHERE clause* when importing | The import function was an old copy. Run the SQL again; the current version of `replace_archive` is safe-update compatible |
+| *the page text cannot be saved yet because its table does not exist* | Run `docs/supabase-schema.sql` again — it creates `site_content` |
+| *Supabase could not find what the album needed* | Run the SQL again; it creates `media_items` and the `family-media` bucket |
 | Anything else, and you want the detail | **Admin → Setup → Where the records are stored → Test the connection**. It asks the database one question at a time and prints Supabase's own answer, plus the shape and length of the key it is using (never the key itself) |
 | *Run the SQL in docs/supabase-schema.sql* | The tables do not exist yet (step 2) |
 | *The Supabase project is paused* | Restore it in the Supabase dashboard, then reload |

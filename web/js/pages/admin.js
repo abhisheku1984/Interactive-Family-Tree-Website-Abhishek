@@ -2,6 +2,7 @@ import { api } from '../api.js';
 import { applySession, loadSession, rememberMeta, state } from '../state.js';
 import { h, spinner, errorState, pageTitle, icon, avatar, badge, toast, showModal, confirmDialog, statusBadge, visibilityBadge, debounce, openInNewTabHint, isEmbedded } from '../ui.js';
 import { sectionHead, statBlock, callout, generationLabel } from '../components/cards.js';
+import { adoptContent } from '../content.js';
 
 let activeTab = 'overview';
 let cachedData = null;
@@ -41,6 +42,7 @@ export async function renderAdmin({ main }) {
     { id: 'duplicates', label: 'Duplicates', count: data.duplicateCandidates.length },
     { id: 'approvals', label: 'Approvals', count: waiting ?? undefined },
     { id: 'media', label: 'Media' },
+    { id: 'pages', label: 'Pages' },
     { id: 'setup', label: 'Setup' },
   ];
 
@@ -460,8 +462,133 @@ function panelFor(tab, data, reload) {
   if (tab === 'duplicates') return duplicatesPanel(data, reload);
   if (tab === 'approvals') return approvalsPanel(data, reload);
   if (tab === 'media') return mediaPanel(reload);
+  if (tab === 'pages') return pagesPanel();
   if (tab === 'setup') return setupPanel(data, reload);
   return [];
+}
+
+/**
+ * Admin → Pages: every heading, sentence and notice the site shows, in one
+ * screen, grouped by the page it appears on.
+ *
+ * Saving publishes immediately — the administrator is the approver, and a
+ * two-step publish for your own wording would be friction with no protection.
+ * An emptied box means "use the built-in wording", which is also the undo.
+ */
+function pagesPanel() {
+  const host = h('div', { class: 'stack' }, spinner('Reading the page text…'));
+  const status = h('p', { class: 'small muted', style: { margin: 0 } }, '');
+
+  (async () => {
+    let payload;
+    try {
+      payload = await api.adminContent();
+    } catch (error) {
+      host.replaceChildren(
+        callout({
+          type: 'warn',
+          title: 'The page text could not be read',
+          children: h('p', { class: 'small', style: { margin: 0 } }, error.message),
+        }),
+      );
+      return;
+    }
+
+    const inputs = new Map();
+    const groups = (payload.groups || []).map((group) =>
+      h(
+        'div',
+        { class: 'card stack', style: { gap: '10px' } },
+        h('h3', { style: { margin: 0 } }, group.title),
+        group.blurb ? h('p', { class: 'small muted', style: { margin: 0 } }, group.blurb) : null,
+        ...group.fields.map((field) => {
+          const value = payload.values?.[field.key] ?? '';
+          const input = field.multiline
+            ? h('textarea', {
+                class: 'input',
+                rows: 3,
+                maxlength: field.maxLength || 4000,
+                value,
+                'aria-label': field.label,
+              })
+            : h('input', {
+                class: 'input',
+                type: 'text',
+                maxlength: field.maxLength || 4000,
+                value,
+                'aria-label': field.label,
+              });
+          inputs.set(field.key, input);
+
+          const restore = h(
+            'button',
+            {
+              class: 'btn btn--ghost btn--small',
+              type: 'button',
+              title: 'Put back the wording the site was built with',
+              onclick: () => {
+                input.value = '';
+                input.focus();
+              },
+            },
+            'Use default',
+          );
+
+          return h(
+            'div',
+            { class: 'stack', style: { gap: '4px' } },
+            h('label', { class: 'small', style: { fontWeight: '600' } }, field.label),
+            field.help ? h('div', { class: 'small muted' }, field.help) : null,
+            input,
+            h('div', { class: 'toolbar', style: { marginTop: '2px' } }, restore),
+          );
+        }),
+      ),
+    );
+
+    const save = h('button', { class: 'btn btn--gold', type: 'button' }, icon('check', { size: 16 }), 'Save and publish');
+    save.addEventListener('click', async () => {
+      save.disabled = true;
+      status.textContent = 'Saving…';
+      const values = {};
+      for (const [key, input] of inputs) values[key] = String(input.value ?? '');
+      try {
+        const saved = await api.adminSaveContent(values);
+        adoptContent(saved.values);
+        status.textContent = `Saved. Everyone sees this now.${saved.updatedAt ? ` Last change: ${new Date(saved.updatedAt).toLocaleString()}.` : ''}`;
+        toast('Page text published', { type: 'success' });
+        // adoptContent has already updated the ticker, the header and the tab
+        // title, which live outside this panel. Re-rendering the whole dashboard
+        // would throw away what is being typed in the other fields.
+      } catch (error) {
+        status.textContent = '';
+        toast(error.message, { type: 'error' });
+      } finally {
+        save.disabled = false;
+      }
+    });
+
+    host.replaceChildren(
+      callout({
+        type: 'info',
+        title: 'These are the words on the site',
+        children: h(
+          'p',
+          { class: 'small', style: { margin: 0 } },
+          'Change anything and click Save — it appears for every visitor straight away, with no redeploy. Empty a box to go back to the built-in wording. The scrolling notice stays visible on every page in both languages; you are changing its words, not whether it shows.',
+        ),
+      }),
+      ...groups,
+      h('div', { class: 'toolbar', style: { alignItems: 'center' } }, save, status),
+      h(
+        'p',
+        { class: 'small muted', style: { margin: 0 } },
+        `Kept in ${payload.backend === 'supabase' ? 'Supabase, so a deploy cannot reset it' : 'a file on this server'} — ${payload.overrides && Object.keys(payload.overrides).length} field(s) changed from the built-in wording.`,
+      ),
+    );
+  })();
+
+  return [h('div', { class: 'stack', style: { gap: '14px' } }, host)];
 }
 
 function overviewPanel(data) {

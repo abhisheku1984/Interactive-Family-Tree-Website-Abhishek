@@ -118,6 +118,13 @@ the archive, so a waiting change can never damage a family record. A relative wh
 edits a public person's biography no longer takes that person off the site by
 pressing Save.
 
+**The site's own words are editable too.** **Admin → Pages** holds every
+heading, the sentence under each title, the site name, and the scrolling notice
+in English and Hindi. Save and it is live for every visitor — no redeploy — kept
+in the `site_content` table in Supabase so a deploy cannot reset it. Empty a box
+to go back to the built-in wording; a paused database shows that wording instead
+of a blank page. See `docs/SUPABASE.md`.
+
 Two smaller rules follow from this:
 
 * A submission that changes nothing is refused with *“Nothing was different from

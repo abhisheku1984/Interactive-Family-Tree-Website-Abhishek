@@ -2,6 +2,7 @@ import { api } from '../api.js';
 import { rememberMeta } from '../state.js';
 import { h, spinner, errorState, pageTitle, avatar, emptyState, badge, displayName } from '../ui.js';
 import { sectionHead, callout } from '../components/cards.js';
+import { content } from '../content.js';
 
 export async function renderHistory({ main }) {
   pageTitle('Family history');
@@ -24,11 +25,13 @@ export async function renderHistory({ main }) {
       'div',
       { class: 'container', style: { paddingTop: '40px' } },
       sectionHead({
-        eyebrow: 'Archive',
-        title: 'Family history',
+        eyebrow: content('history.eyebrow', 'Archive'),
+        title: content('history.title', 'Family history'),
         level: 1,
-        description:
+        description: content(
+          'history.description',
           'The stories behind the names — migrations, trades, turning points and the small details that rarely make it into a family tree.',
+        ),
       }),
       data.branches.length
         ? h(

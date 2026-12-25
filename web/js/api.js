@@ -137,6 +137,7 @@ export const api = {
   loginAdmin: (password) => request('/api/auth/admin', { method: 'POST', body: { password } }),
   logout: () => request('/api/auth/logout', { method: 'POST' }),
   overview: () => request('/api/overview'),
+  content: () => request('/api/content'),
   media: () => request('/api/media'),
   tree: (params) => request(`/api/tree${qs(params)}`),
   members: (params) => request(`/api/members${qs(params)}`),
@@ -168,5 +169,7 @@ export const api = {
 
   adminBackupStatus: () => request('/api/admin/backup/status'),
   adminSupabaseCheck: () => request('/api/admin/supabase-check'),
+  adminContent: () => request('/api/admin/content'),
+  adminSaveContent: (values) => request('/api/admin/content', { method: 'PUT', body: { values } }),
   adminBackupGithub: () => request('/api/admin/backup/github', { method: 'POST' }),
 };

@@ -2,6 +2,7 @@ import { api } from '../api.js';
 import { rememberMeta } from '../state.js';
 import { h, spinner, errorState, pageTitle, emptyState, icon, debounce } from '../ui.js';
 import { personCard, sectionHead } from '../components/cards.js';
+import { content } from '../content.js';
 import { navigate } from '../router.js';
 
 export async function renderMembers({ main, search }) {
@@ -27,10 +28,13 @@ export async function renderMembers({ main, search }) {
         'section',
         { style: { paddingTop: '40px' } },
         sectionHead({
-          eyebrow: 'Directory',
-          title: 'Family members',
+          eyebrow: content('members.eyebrow', 'Directory'),
+          title: content('members.title', 'Family members'),
           level: 1,
-          description: 'Search by name, village, profession or branch. Private records are hidden from visitors.',
+          description: content(
+            'members.description',
+            'Search by name, village, profession or branch. Private records are hidden from visitors.',
+          ),
         }),
         controls,
         summary,

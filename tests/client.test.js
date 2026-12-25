@@ -27,6 +27,7 @@ process.env.SITE_NAME = 'The Pasarma Upadhyay Family';
 process.env.FAMILY_NAME = 'Pasarma, Gopalganj, Bihar';
 // The gallery writes files: keep them in the test's temporary directory.
 process.env.MEDIA_DIR = path.join(tmpDir, 'media');
+process.env.CONTENT_FILE = path.join(tmpDir, 'content.json');
 process.env.REVIEW_FILE = path.join(tmpDir, 'pending.json');
 
 const HEADERS = ['Tree Order', 'Full Name', 'Gender', "Father's Person ID", "Mother's Person ID", "Spouse's Person ID", 'Person ID', 'Status', 'Privacy Setting', 'Consent to Publish', 'Date of Birth', 'Ancestral Village', 'Profession', 'Biography'];
@@ -690,7 +691,7 @@ test('the admin dashboard opens and renders every tab after signing in', async (
   const tabs = [...document.querySelectorAll('.admin-nav__item')];
   assert.deepEqual(
     tabs.map((tab) => tab.textContent.replace(/\d+$/, '').trim()),
-    ['Overview', 'Records', 'Issues', 'Duplicates', 'Approvals', 'Media', 'Setup'],
+    ['Overview', 'Records', 'Issues', 'Duplicates', 'Approvals', 'Media', 'Pages', 'Setup'],
   );
   for (const tab of tabs) {
     tab.click();
@@ -703,6 +704,59 @@ test('the admin dashboard opens and renders every tab after signing in', async (
   const family = await api.unlockFamily('test-family-code');
   applySession(family);
   await navigate('/');
+});
+
+test('the Pages tab edits the words on the site, and the change lands on the page', async () => {
+  const { api } = await import('../web/js/api.js');
+  const { applySession } = await import('../web/js/state.js');
+  const { navigate } = await import('../web/js/router.js');
+
+  const payload = await api.loginAdmin('test-admin-password-123');
+  applySession(payload);
+
+  await navigate('/admin');
+  await waitFor(() => document.querySelector('.admin-shell'), { label: 'admin dashboard' });
+  [...document.querySelectorAll('.admin-nav__item')].find((tab) => /Pages/.test(tab.textContent)).click();
+
+  // The editor offers the fields, described in words rather than key names.
+  await waitFor(() => [...document.querySelectorAll('.admin-panel input, .admin-panel textarea')].length > 5, {
+    label: 'page text fields',
+  });
+  const panel = document.querySelector('.admin-panel');
+  assert.match(panel.textContent, /The scrolling notice/i);
+  assert.match(panel.textContent, /Gallery \(the front page\)/i);
+  assert.ok(!/gallery\.title/.test(panel.textContent), 'the administrator never sees internal key names');
+
+  const titleField = [...panel.querySelectorAll('input')].find(
+    (input) => input.getAttribute('aria-label') === 'Page title',
+  );
+  assert.ok(titleField, 'the gallery title has a field');
+  titleField.value = 'The Upadhyay vansh in pictures';
+
+  const tickerField = [...panel.querySelectorAll('textarea')].find(
+    (input) => input.getAttribute('aria-label') === 'Notice — English',
+  );
+  tickerField.value = 'Kept by the family, for the family.';
+
+  panel.querySelector('.btn--gold').click();
+  await waitFor(() => /Saved\. Everyone sees this now/.test(document.querySelector('.admin-panel').textContent), {
+    label: 'save confirmation',
+  });
+
+  // The notice on this very page updates without a reload.
+  const strip = [...document.querySelectorAll('.disclaimer-strip__text[lang="en"]')];
+  assert.ok(strip.length > 0);
+  assert.equal(strip[0].textContent, 'Kept by the family, for the family.');
+
+  // And the gallery uses the new heading for everyone, not just the admin.
+  await api.logout();
+  const family = await api.unlockFamily('test-family-code');
+  applySession(family);
+  await navigate('/');
+  await waitFor(() => document.querySelector('.gallery-page'), { label: 'gallery page' });
+  assert.match(document.querySelector('.gallery-page__head').textContent, /The Upadhyay vansh in pictures/);
+
+  await navigate('/admin');
 });
 
 test('an administrator can rearrange the boxes on the tree page', async () => {

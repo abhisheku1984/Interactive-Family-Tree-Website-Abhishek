@@ -330,6 +330,24 @@ export function setSiteName(name) {
   pageTitle(currentTitle);
 }
 
+/**
+ * A name chosen in Admin → Pages beats the one on the server.
+ *
+ * Kept here, in the module everything already imports, so the header, the tab
+ * title and the footer all resolve it the same way without the modules importing
+ * each other in a circle.
+ */
+let nameOverride = '';
+
+export function setSiteNameOverride(name) {
+  nameOverride = String(name || '').trim();
+  if (nameOverride) setSiteName(nameOverride);
+}
+
+export function effectiveSiteName(configured) {
+  return nameOverride || String(configured || '').trim();
+}
+
 export function pageTitle(title) {
   currentTitle = title || '';
   document.title = currentTitle ? `${currentTitle} · ${siteName}` : siteName;

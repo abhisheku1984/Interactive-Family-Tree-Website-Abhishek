@@ -90,10 +90,19 @@ export function createSupabaseMediaStore({
         'The Supabase project is paused (the free plan pauses a project after a week without use). Restore it in the Supabase dashboard — the photographs are still there.',
       );
     }
-    if (response.status === 404 || /bucket not found/i.test(detail)) {
+    // A 404 here is not always the bucket: the album's own table can be the
+    // missing thing, and saying "the bucket does not exist" sent the reader to
+    // create a bucket that was already there.
+    if (/bucket not found/i.test(detail)) {
       throw upstream(
         `The storage bucket "${bucket}" does not exist. In Supabase: Storage → New bucket → name it ${bucket} → leave "Public bucket" off. The SQL in docs/supabase-schema.sql also creates it.`,
         { detail },
+      );
+    }
+    if (response.status === 404) {
+      throw upstream(
+        `Supabase could not find what the album needed while ${what}. Run the SQL in docs/supabase-schema.sql in the Supabase SQL Editor: it creates the media_items table and the ${bucket} bucket.`,
+        { status: response.status, detail },
       );
     }
     if (response.status === 401 || response.status === 403) {

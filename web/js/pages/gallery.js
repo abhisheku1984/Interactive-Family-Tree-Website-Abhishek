@@ -15,6 +15,7 @@ import { currentPath } from '../router.js';
 import { rememberMeta } from '../state.js';
 import { h, spinner, errorState, pageTitle, icon } from '../ui.js';
 import { callout } from '../components/cards.js';
+import { content } from '../content.js';
 
 export async function renderGallery({ main }) {
   pageTitle('Family album');
@@ -78,14 +79,17 @@ export function albumPage({ siteName, items = [], maxBytes = null }) {
       h(
         'div',
         { class: 'gallery-page__head' },
-        h('div', { class: 'eyebrow' }, 'From the family album'),
-        h('h1', { class: 'gallery-page__title' }, 'The ', h('em', {}, siteName), ' in pictures'),
+        h('div', { class: 'eyebrow' }, content('gallery.eyebrow', 'From the family album')),
+        h('h1', { class: 'gallery-page__title' }, content('gallery.title', 'The {family} in pictures')),
         h(
           'p',
           { class: 'gallery-page__lede' },
           items.length
             ? `${counted}, kept by the family for the family.`
-            : 'Photographs and video of the family — the house, the village, the weddings, the faces behind the names in the tree.',
+            : content(
+                'gallery.lede',
+                'Photographs and video of the family — the house, the village, the weddings, the faces behind the names in the tree.',
+              ),
         ),
         h(
           'div',

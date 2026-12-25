@@ -125,8 +125,11 @@ begin
     raise exception 'An archive with no people in it is refused.';
   end if;
 
-  delete from public.people;
-  delete from public.relationships;
+  -- `where id is not null` rather than a bare DELETE: Supabase ships the
+  -- pg_safeupdate guard, which refuses a DELETE that has no WHERE clause, and
+  -- that refusal made every import fail with "DELETE requires a WHERE clause".
+  delete from public.people where id is not null;
+  delete from public.relationships where id is not null;
 
   insert into public.people (recorded_at, full_name, nickname, gender, date_of_birth, date_of_death, deceased, photograph, birthplace, ancestral_village, education, profession, family_background, biography, historical_information, father_id, mother_id, spouse_id, branch, tree_order, person_id, privacy, consent, email, mobile, status, last_updated)
   select
@@ -222,6 +225,24 @@ revoke all on public.relationships from anon, authenticated;
 revoke all on function public.replace_archive(jsonb, jsonb) from public, anon, authenticated;
 
 -- ===========================================================================
+-- The words on the site: headings, sentences and the scrolling notice.
+--
+-- One row per field. A missing row, or an empty value, means "use the wording
+-- the site was built with", so this table can be emptied to undo every edit.
+-- ===========================================================================
+
+create table if not exists public.site_content (
+  key text primary key,
+  value text not null default '',
+  updated_at timestamptz not null default now()
+);
+
+alter table public.site_content enable row level security;
+revoke all on public.site_content from anon, authenticated;
+
+comment on table public.site_content is 'Admin-editable page text. Empty values fall back to the built-in wording.';
+
+-- ===========================================================================
 -- The family album: one row per photograph or video, bytes in Storage.
 --
 -- Re-running this file is safe. If you already ran the earlier version, run it
@@ -254,3 +275,22 @@ exception when others then
   raise notice 'Could not create the family-media bucket from SQL (%). Create it by hand: Storage -> New bucket -> family-media -> Public bucket OFF.', sqlerrm;
 end;
 $$;
+
+-- ===========================================================================
+-- Grants for the server's role.
+--
+-- Row level security is on with no policies, which stops the anon and
+-- authenticated roles. The server connects as service_role, which skips RLS but
+-- still needs table privileges — without these, every request is refused with
+-- "permission denied for table people", which looks exactly like a bad key.
+-- ===========================================================================
+
+grant usage on schema public to service_role;
+grant select, insert, update, delete on public.people to service_role;
+grant select, insert, update, delete on public.relationships to service_role;
+grant select, insert, update, delete on public.media_items to service_role;
+grant select, insert, update, delete on public.site_content to service_role;
+grant execute on function public.replace_archive(jsonb, jsonb) to service_role;
+
+-- So a table added later does not need this block edited by hand.
+alter default privileges in schema public grant select, insert, update, delete on tables to service_role;

@@ -16,6 +16,7 @@ function createFakeSupabase({ serviceKey = FAKE_SERVICE_KEY } = {}) {
     relationships: [],
     nextId: { people: 2, relationships: 2 },
     media_items: [],
+    site_content: [],
     objects: new Map(), // storage path -> { body, contentType }
     calls: [],
     mode: 'ok', // ok | paused | unauthorised | forbidden | missing-table | no-bucket
@@ -95,7 +96,9 @@ function createFakeSupabase({ serviceKey = FAKE_SERVICE_KEY } = {}) {
           ? 'relationships'
           : url.pathname.startsWith('/rest/v1/media_items')
             ? 'media_items'
-            : null;
+            : url.pathname.startsWith('/rest/v1/site_content')
+              ? 'site_content'
+              : null;
 
       if (url.pathname === '/rest/v1/rpc/replace_archive' && req.method === 'POST') {
         const payload = JSON.parse(body);
@@ -115,6 +118,19 @@ function createFakeSupabase({ serviceKey = FAKE_SERVICE_KEY } = {}) {
         // PostgREST accepts one object or an array of them; the album sends one.
         const payload = JSON.parse(body);
         const rows = Array.isArray(payload) ? payload : [payload];
+
+        // site_content is keyed by `key`: with ?on_conflict=key and
+        // resolution=merge-duplicates, saving twice edits one row.
+        if (table === 'site_content') {
+          const upsert = url.searchParams.get('on_conflict') === 'key' && /merge-duplicates/.test(String(req.headers.prefer || ''));
+          for (const row of rows) {
+            const existing = state.site_content.find((item) => item.key === row.key);
+            if (existing && upsert) Object.assign(existing, row);
+            else state.site_content.push({ ...row });
+          }
+          return send(201, []);
+        }
+
         const inserted = rows.map((row) => {
           // media_items carries its own text id; the person tables get a sequence.
           const record = table === 'media_items' ? { ...row } : { id: state.nextId[table]++, ...row };
