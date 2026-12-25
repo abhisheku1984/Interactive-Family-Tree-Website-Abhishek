@@ -147,6 +147,17 @@ red banner repeats at the top of every admin screen while anything is at risk;
 the same verdict is in the startup log. Full click-by-click, for Render:
 **[docs/KEEPING-DATA.md](docs/KEEPING-DATA.md)**.
 
+### Three places the records can live
+
+| Store | Permanent? | Photographs? | Setup |
+| --- | --- | --- | --- |
+| JSON file on the server (`SHEETS_MODE=local`) | only with a persistent disk | yes, same disk | none |
+| **Supabase** (`SHEETS_MODE=supabase`) | **yes — a database you own** | not yet | [docs/SUPABASE.md](docs/SUPABASE.md) |
+| Google Sheet (`apps-script` / `service-account`) | yes | no | [docs/GOOGLE-SETUP.md](docs/GOOGLE-SETUP.md) |
+
+Supabase is the one to pick on a free hosting plan: the records stop depending on
+the server entirely, and the tables can be browsed from a phone.
+
 ### GitHub is not the database
 
 The code lives in GitHub; the records do not. Two reasons, both important:

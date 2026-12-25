@@ -24,6 +24,7 @@ import { clean } from '../lib/text.js';
 import { createLocalStoreAdapter } from './adapters/localStore.js';
 import { createServiceAccountAdapter } from './adapters/serviceAccount.js';
 import { createAppsScriptAdapter } from './adapters/appsScript.js';
+import { createSupabaseAdapter } from './adapters/supabase.js';
 import { normalizePeople, normalizeRelationships } from './normalize.js';
 import { findDuplicateCandidates, mergeDuplicateRows } from './dedupe.js';
 import { buildGraph, relativesOf, resolveNameReferences, ancestorsOf, descendantsOf, normalizeName } from './graph.js';
@@ -81,6 +82,13 @@ export function createRepository({ cfg = config, adapter } = {}) {
         });
       case 'apps-script':
         return createAppsScriptAdapter({ url: c.sheets.appsScriptUrl, secret: c.sheets.appsScriptSecret });
+      case 'supabase':
+        return createSupabaseAdapter({
+          url: c.supabase.url,
+          serviceRoleKey: c.supabase.serviceRoleKey,
+          peopleTable: c.supabase.peopleTable,
+          relationshipsTable: c.supabase.relationshipsTable,
+        });
       default:
         throw new AppError(500, 'adapter_mode', `Unsupported SHEETS_MODE "${c.sheets.mode}"`);
     }
