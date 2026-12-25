@@ -2,6 +2,7 @@ import express from 'express';
 import { config } from '../config.js';
 import { asyncHandler, requireCsrf, requireTier } from '../middleware.js';
 import { badRequest } from '../lib/errors.js';
+import { storageReport } from '../storage.js';
 
 export function createAdminRouter(repo) {
   const router = express.Router();
@@ -72,11 +73,20 @@ export function createAdminRouter(repo) {
     }),
   );
 
+  /**
+   * Where the records actually live, and whether a redeploy would erase them.
+   * Answers a question the dashboard could not answer before, which is how an
+   * archive quietly sat on a temporary disk for months.
+   */
+  router.get('/storage', (req, res) => {
+    res.json(storageReport(config));
+  });
+
   router.get(
     '/overview',
     asyncHandler(async (req, res) => {
       const payload = await repo.adminOverview();
-      res.json({ ...payload, fields: repo.fieldLabels });
+      res.json({ ...payload, fields: repo.fieldLabels, storage: storageReport(config) });
     }),
   );
 

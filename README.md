@@ -134,6 +134,19 @@ Turn the whole thing off with `CONTRIBUTIONS_ENABLED=false`.
 
 ## Where the data lives
 
+### A temporary disk will erase the archive — read this first
+
+A record is only safe in one of two places: a **persistent disk** attached to the
+service, or a **Google Sheet**. On a host whose free plan rebuilds the
+application folder on every deploy, records kept in a file inside that folder are
+**gone on the next deploy** — the site comes back looking healthy and empty.
+
+The site now says so itself. **Admin → Setup** opens with *Where the records are
+stored*, ending each row in *survives a redeploy* or *erased on redeploy*, and a
+red banner repeats at the top of every admin screen while anything is at risk;
+the same verdict is in the startup log. Full click-by-click, for Render:
+**[docs/KEEPING-DATA.md](docs/KEEPING-DATA.md)**.
+
 ### GitHub is not the database
 
 The code lives in GitHub; the records do not. Two reasons, both important:

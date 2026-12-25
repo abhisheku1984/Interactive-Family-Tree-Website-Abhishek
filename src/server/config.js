@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { storageReport } from './storage.js';
 
 export const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -92,6 +93,50 @@ let sessionSecretIsEphemeral = false;
 if (!sessionSecret) {
   sessionSecret = generateEphemeralSecret();
   sessionSecretIsEphemeral = true;
+}
+
+/**
+ * Where this process is running, when it is a host whose disk is thrown away on
+ * every deploy. The archive kept its records in a file inside the application
+ * folder, so a rebuild silently replaced the family's data with an empty one.
+ * Naming the host lets the site say so in the open instead of waiting to be
+ * discovered.
+ */
+const EPHEMERAL_HOSTS = [
+  ['RENDER', 'Render'],
+  ['DYNO', 'Heroku'],
+  ['FLY_APP_NAME', 'Fly.io'],
+  ['VERCEL', 'Vercel'],
+  ['RAILWAY_ENVIRONMENT', 'Railway'],
+];
+const ephemeralHostName = (EPHEMERAL_HOSTS.find(([variable]) => process.env[variable]) || [])[1] || '';
+
+// A mounted disk (the only thing that survives a redeploy) is mounted outside
+// the folder the build is unpacked into. Anything inside it is build output.
+function isOutsideAppFolder(target) {
+  const relative = path.relative(ROOT_DIR, target);
+  return relative.startsWith('..') || path.isAbsolute(relative);
+}
+
+/**
+ * The second half of the same test, for a disk mounted *inside* the app folder
+ * (Render accepts that, and the mount survives even though the folder around it
+ * is rebuilt). A mount is a different filesystem, so its device number differs
+ * from the one the build lives on. Unknown paths answer "no" and the path test
+ * decides.
+ */
+function isSeparateFilesystem(target) {
+  try {
+    let probe = target;
+    while (!fs.existsSync(probe)) {
+      const parent = path.dirname(probe);
+      if (parent === probe) return false;
+      probe = parent;
+    }
+    return fs.statSync(probe).dev !== fs.statSync(ROOT_DIR).dev;
+  } catch {
+    return false;
+  }
 }
 
 const rawSheetsMode = (read('SHEETS_MODE', 'local') || 'local').toLowerCase();
@@ -189,6 +234,28 @@ export const config = Object.freeze({
     // preview panes opt in via FRAME_ANCESTORS; production must stay 'self'.
     frameAncestors: read('FRAME_ANCESTORS', isProduction ? "'self'" : "'self' https:"),
   }),
+
+  /**
+   * Facts about the disk the records sit on. The judgement ("is this archive
+   * safe?") lives in src/server/storage.js; this is only what can be observed.
+   */
+  storage: Object.freeze({
+    hostName: ephemeralHostName,
+    ephemeralHost: Boolean(ephemeralHostName),
+    // STORAGE_DURABILITY=durable silences the warning on a host the code does
+    // not recognise; =ephemeral silences a wrong "safe" verdict.
+    override: (read('STORAGE_DURABILITY', '') || '').toLowerCase(),
+    dataOutsideAppFolder: isOutsideAppFolder(
+      path.resolve(ROOT_DIR, read('LOCAL_DATA_FILE', read('EMULATOR_DATA_FILE', './data/family.json'))),
+    ),
+    mediaOutsideAppFolder: isOutsideAppFolder(path.resolve(ROOT_DIR, read('MEDIA_DIR', './data/media'))),
+    reviewsOutsideAppFolder: isOutsideAppFolder(path.resolve(ROOT_DIR, read('REVIEW_FILE', './data/pending.json'))),
+    dataOnSeparateDisk: isSeparateFilesystem(
+      path.resolve(ROOT_DIR, read('LOCAL_DATA_FILE', read('EMULATOR_DATA_FILE', './data/family.json'))),
+    ),
+    mediaOnSeparateDisk: isSeparateFilesystem(path.resolve(ROOT_DIR, read('MEDIA_DIR', './data/media'))),
+    reviewsOnSeparateDisk: isSeparateFilesystem(path.resolve(ROOT_DIR, read('REVIEW_FILE', './data/pending.json'))),
+  }),
 });
 
 /**
@@ -255,5 +322,13 @@ if (config.auth.sessionSecretIsEphemeral) {
 if (config.sheets.mode === 'local') {
   warnings.push(
     `Records are stored in ${config.sheets.localFile} on this server. Back that file up; set SHEETS_MODE=service-account to use a Google Sheet instead.`,
+  );
+}
+
+// Said as loudly in the log as in the admin screen: this is the difference
+// between a record being kept and a record being lost.
+if (storageReport(config).perishable) {
+  warnings.push(
+    `The archive is on ${config.storage.hostName || 'a host with'} a temporary disk: every redeploy or restart erases it. Attach a persistent disk and point LOCAL_DATA_FILE (and MEDIA_DIR) at it, or set SHEETS_MODE=apps-script / service-account so the records live in Google.`,
   );
 }
