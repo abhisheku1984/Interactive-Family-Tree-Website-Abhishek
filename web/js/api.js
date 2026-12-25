@@ -167,5 +167,6 @@ export const api = {
   adminRemoveMedia: (id) => request(`/api/admin/media/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
   adminBackupStatus: () => request('/api/admin/backup/status'),
+  adminSupabaseCheck: () => request('/api/admin/supabase-check'),
   adminBackupGithub: () => request('/api/admin/backup/github', { method: 'POST' }),
 };

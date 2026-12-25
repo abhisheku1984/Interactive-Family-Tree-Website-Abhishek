@@ -142,6 +142,23 @@ the SQL in `docs/supabase-schema.sql` again; its last block creates the bucket.
 Or click **New bucket**, name it exactly `family-media`, and leave **Public
 bucket** switched **off**.
 
+## When the site says it cannot load
+
+First, look at **Admin → Setup → Where the records are stored** and click
+**Test the connection**. You get one line per thing it tried:
+
+| The badge says | What it means | What to do |
+| --- | --- | --- |
+| `connected` | Everything answered | Nothing |
+| `key refused` | The key was not accepted | Copy the secret key again (Project Settings → API Keys), paste into `SUPABASE_SERVICE_ROLE_KEY`, no spaces at either end |
+| `permission denied` | The key works; the table refuses it | Run `docs/supabase-schema.sql` again |
+| `missing table` | The tables are not there | Run the SQL |
+| `paused` | The free plan paused the project | Supabase dashboard → Restore |
+| `unreachable` | The server could not reach Supabase at all | Check `SUPABASE_URL` starts with `https://` |
+
+The card also shows the project reference in the URL and the length of the key,
+which is enough to spot a key copied from a different project.
+
 ## Moving away, if you ever want to
 
 1. **Admin → Setup → Download JSON backup** — that file is the whole archive in
@@ -157,7 +174,8 @@ Nothing here is a one-way door.
 | --- | --- |
 | *Supabase is not configured* | `SUPABASE_URL` or `SUPABASE_SERVICE_ROLE_KEY` is missing from the environment |
 | *Supabase rejected the key* | The key is not for this project, or it is a **publishable** (`sb_publishable_…`) or `anon` key. Use the **secret** key (`sb_secret_…`) or the legacy `service_role` one |
-| *Supabase rejected the key* after upgrading | Fixed in this version: a new `sb_secret_…` key is now sent on the `apikey` header only. Supabase refuses it as a bearer token because it is not a JWT. If you still see this, update the site and redeploy |
+| *The key was accepted, but the database refused access* | Not a key problem. Run the SQL in `docs/supabase-schema.sql` again, then reload |
+| Anything else, and you want the detail | **Admin → Setup → Where the records are stored → Test the connection**. It asks the database one question at a time and prints Supabase's own answer, plus the shape and length of the key it is using (never the key itself) |
 | *Run the SQL in docs/supabase-schema.sql* | The tables do not exist yet (step 2) |
 | *The Supabase project is paused* | Restore it in the Supabase dashboard, then reload |
 | *Row N is no longer in the people table* | Someone deleted that row in Supabase while the page was open. Reload and edit again |

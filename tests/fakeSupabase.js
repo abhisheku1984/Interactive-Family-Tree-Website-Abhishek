@@ -18,7 +18,7 @@ function createFakeSupabase({ serviceKey = FAKE_SERVICE_KEY } = {}) {
     media_items: [],
     objects: new Map(), // storage path -> { body, contentType }
     calls: [],
-    mode: 'ok', // ok | paused | unauthorised | missing-table | no-bucket
+    mode: 'ok', // ok | paused | unauthorised | forbidden | missing-table | no-bucket
     rejectUpdates: false,
   };
 
@@ -53,6 +53,17 @@ function createFakeSupabase({ serviceKey = FAKE_SERVICE_KEY } = {}) {
         return send(401, { message: 'Invalid JWT' });
       }
       if (state.mode === 'missing-table') return send(404, { message: 'relation does not exist' });
+      if (state.mode === 'forbidden') {
+        return send(403, { code: '42501', message: 'permission denied for table people', hint: null });
+      }
+
+      // Storage listing: POST /storage/v1/object/list/<bucket>
+      if (url.pathname.startsWith('/storage/v1/object/list/')) {
+        if (state.mode === 'no-bucket') return send(404, { message: 'Bucket not found' });
+        const bucket = url.pathname.split('/').pop();
+        if (bucket !== 'family-media') return send(404, { message: 'Bucket not found' });
+        return send(200, []);
+      }
 
       // Storage: /storage/v1/object/<bucket>/<name>
       if (url.pathname.startsWith('/storage/v1/object/')) {
