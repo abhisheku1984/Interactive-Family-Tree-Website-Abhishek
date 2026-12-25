@@ -77,7 +77,10 @@ export async function renderAdmin({ main }) {
   renderTabs();
   renderPanel();
 
+  // h() tolerates null children, but replaceChildren() would stringify one as
+  // the text "null": the conditional banner below has to be filtered out.
   main.replaceChildren(
+    ...[
     h(
       'div',
       { class: 'container', style: { paddingTop: '32px' } },
@@ -123,6 +126,10 @@ export async function renderAdmin({ main }) {
           ),
         ),
       ),
+      // Where the records live, said in plain words when a redeploy would erase
+      // them. Without this the archive looked healthy right up until it was
+      // gone, and the first anyone knew was an empty site.
+      storageWarning(data.storage),
       data.capabilities.writeBack
         ? null
         : callout({
@@ -136,7 +143,38 @@ export async function renderAdmin({ main }) {
           }),
       h('div', { class: 'admin-shell', style: { marginTop: '18px' } }, nav, panel),
     ),
+    ].filter(Boolean),
   );
+}
+
+/**
+ * The storage verdict from the server, when it is bad news. Silent when the
+ * archive is on a disk that survives a redeploy: a permanent red banner would
+ * be ignored, and this one has to be read the first time it appears.
+ */
+export function storageWarning(storage) {
+  if (!storage || !storage.perishable) return null;
+
+  return callout({
+    type: 'danger',
+    title: storage.headline,
+    children: [
+      h('p', { class: 'small', style: { margin: '6px 0 10px', maxWidth: '70ch' } }, storage.detail),
+      (storage.fixes || []).length
+        ? h(
+            'ol',
+            { class: 'small', style: { margin: '0 0 12px', paddingLeft: '20px', maxWidth: '70ch' } },
+            (storage.fixes || []).map((fix) => h('li', { style: { marginBottom: '4px' } }, fix)),
+          )
+        : null,
+      h(
+        'div',
+        { class: 'toolbar' },
+        h('a', { class: 'btn btn--small', href: storage.downloadPath || '/api/admin/export' }, icon('download', { size: 15 }), 'Download a copy now'),
+        h('span', { class: 'small muted' }, 'Keep it outside this service — in Drive, or on your phone.'),
+      ),
+    ].filter(Boolean),
+  });
 }
 
 function loginView(main) {
@@ -1229,6 +1267,48 @@ function mediaPanel(reload) {
 }
 
 
+/**
+ * The one screen that answers "where does my family's information actually
+ * live?" — including the answer nobody wants: on a disk the host throws away.
+ */
+function storageCard(storage) {
+  if (!storage) return null;
+
+  const verdict = (entry, label) =>
+    h(
+      'div',
+      { style: { marginBottom: '6px' } },
+      h('span', { class: 'small muted' }, `${label}: `),
+      h('span', { class: 'small' }, entry?.where || 'not configured'),
+      h(
+        'span',
+        { class: `badge ${entry?.safe ? 'badge--ok' : 'badge--warn'}`, style: { marginLeft: '8px' } },
+        entry?.safe ? 'survives a redeploy' : 'erased on redeploy',
+      ),
+    );
+
+  return h(
+    'div',
+    { class: 'card stack', style: { borderColor: storage.perishable ? 'rgba(156, 74, 74, 0.35)' : null } },
+    h('h3', {}, 'Where the records are stored'),
+    h(
+      'p',
+      { class: 'small', style: { margin: 0 } },
+      storage.perishable ? storage.headline : 'Nothing to fix — this archive is stored somewhere a deploy cannot erase.',
+    ),
+    verdict(storage.records, 'Family records'),
+    verdict(storage.photos, 'Photographs'),
+    verdict(storage.approvals, 'Waiting approvals'),
+    storage.perishable
+      ? h(
+          'p',
+          { class: 'small muted', style: { margin: '8px 0 0' } },
+          'The warning at the top of this dashboard repeats until this is fixed. Ask for “attach a persistent disk” if you would rather not change how the site stores records.',
+        )
+      : null,
+  );
+}
+
 function setupPanel(data, reload) {
   const backupStatus = h('div', { class: 'small muted' }, 'Checking backup settings…');
   const backupButton = h(
@@ -1371,6 +1451,7 @@ function setupPanel(data, reload) {
   );
 
   return [
+    storageCard(data.storage),
     h(
       'div',
       { class: 'card stack' },

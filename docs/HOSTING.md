@@ -61,22 +61,33 @@ for occasional use; a permanently open site is not what Codespaces is for.
 
 **Read this before inviting relatives.** On the free plan the disk is
 ephemeral: every deploy, restart or idle wake-up starts with an empty
-`data/family.json`. Two ways out:
+`data/family.json`. This is not a warning about an edge case — it is how an
+archive was lost once. **The full click-by-click, with what each screen says, is
+in [KEEPING-DATA.md](KEEPING-DATA.md).** Two ways out:
 
 * **Put the archive in a Google Sheet** — follow **[GOOGLE-SETUP.md](GOOGLE-SETUP.md)**,
   then set `SHEETS_MODE=service-account`, `SPREADSHEET_ID` and
   `GOOGLE_APPLICATION_CREDENTIALS` in the Render dashboard. The sheet is the
   durable store; the site becomes a front end for it. This is the recommended
   arrangement, because the family can also edit the sheet directly.
-* **Add a disk** — uncomment the `disk:` block in `render.yaml` (paid plan) so
-  `/opt/render/project/src/data` survives deploys, then restore your backup once
-  with `npm run restore -- <file>`.
+* **Add a disk** (paid plan) — in the Render dashboard: **Disks → Add Disk**,
+  mount path `/var/data`, size 1 GB; then set `LOCAL_DATA_FILE=/var/data/family.json`,
+  `MEDIA_DIR=/var/data/media` and `REVIEW_FILE=/var/data/pending.json` under
+  **Environment**. This keeps the records *and* the photographs. Then load your
+  backup once from **Admin → Setup → Import an archive**. Do not mount the disk
+  inside the application folder unless you also set `STORAGE_DURABILITY=durable`.
 
 **Waiting changes are on that disk too.** With approval on (the default), a
 relative's edit sits in `data/pending.json` until you accept it. A redeploy that
 wipes the disk loses it — they simply send it again — and `npm run backup` copies
 the file into `backups/pending-<date>.json` so it can be kept. Approve the queue
 before you redeploy and there is nothing to lose.
+
+**The site will tell you.** `Admin → Setup` opens with **Where the records are
+stored**: each row ends in *survives a redeploy* or *erased on redeploy*, and a
+red banner repeats at the top of every admin screen while anything is at risk.
+The same verdict is printed in the startup log. It cannot be dismissed, because
+the last time this went unnoticed it took the family's records with it.
 
 **Photos are on the same disk.** Anything added through **Admin → Media** lands
 in `data/media/`, so it is wiped by the same deploy that empties the archive. A

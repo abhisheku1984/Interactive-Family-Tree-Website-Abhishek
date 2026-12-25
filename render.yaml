@@ -33,8 +33,11 @@ services:
         value: "true"
       - key: CONTRIBUTIONS_REQUIRE_FAMILY_CODE
         value: "true"
+      # false = a family member's edit waits for the administrator to approve it
+      # on Admin -> Approvals. Do not set this to true: it publishes every edit
+      # from anyone holding the family code, without review.
       - key: CONTRIBUTIONS_AUTO_VERIFY
-        value: "true"
+        value: "false"
       # Render asks for these on first deploy; they are never stored in Git.
       - key: ADMIN_PASSWORD
         sync: false
@@ -42,8 +45,17 @@ services:
         sync: false
       - key: SESSION_SECRET
         generateValue: true
-    # Uncomment on a paid plan to keep the JSON archive across deploys.
+    # Uncomment on a paid plan to keep the archive across deploys, and uncomment
+    # the three paths below it. Without this, every deploy starts with an EMPTY
+    # archive: the free plan rebuilds the folder this application lives in.
     # disk:
     #   name: family-data
-    #   mountPath: /opt/render/project/src/data
+    #   mountPath: /var/data
     #   sizeGB: 1
+    # ...then, under envVars above:
+    #   - key: LOCAL_DATA_FILE
+    #     value: /var/data/family.json
+    #   - key: MEDIA_DIR
+    #     value: /var/data/media
+    #   - key: REVIEW_FILE
+    #     value: /var/data/pending.json

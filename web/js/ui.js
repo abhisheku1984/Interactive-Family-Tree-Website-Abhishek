@@ -68,6 +68,7 @@ const ICONS = {
   lock: 'M7 10V8a5 5 0 0 1 10 0v2h1v11H6V10h1Zm2 0h6V8a3 3 0 0 0-6 0v2Z',
   edit: 'M4 20h4L19 9l-4-4L4 16v4Zm11-15 4 4 2-2-4-4-2 2Z',
   upload: 'M12 16V4m0 0L7 9m5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3',
+  download: 'M12 4v12m0 0-5-5m5 5 5-5M4 20h16',
   image: 'M4 5h16v14H4V5Zm2 10 4-4 3 3 2-2 3 3M9.5 9.5a1 1 0 1 1-2 0 1 1 0 0 1 2 0Z',
 };
 

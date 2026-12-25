@@ -801,6 +801,51 @@ test('the setup tab offers to import an archive, and refuses to start with no fi
   assert.match(card.textContent, /starts with an empty archive/i);
 });
 
+test('the dashboard says so, in full, when a redeploy would erase the archive', async () => {
+  const { storageWarning } = await import('../web/js/pages/admin.js');
+
+  // Nothing to show when the records are safe: a permanent red banner is a
+  // banner nobody reads.
+  assert.equal(storageWarning({ perishable: false, headline: 'fine', fixes: [] }), null);
+  assert.equal(storageWarning(null), null);
+
+  const node = storageWarning({
+    perishable: true,
+    headline: 'Your archive is on Render\'s temporary disk — every deploy erases it.',
+    detail: 'The records are in /opt/render/project/src/data/family.json inside the folder Render rebuilds on every deploy.',
+    fixes: ['Attach a persistent disk in the hosting dashboard, mounted at /var/data.'],
+    downloadPath: '/api/admin/export',
+  });
+
+  const text = node.textContent;
+  assert.match(text, /every deploy erases it/i, 'the consequence is in the title, not buried');
+  assert.match(text, /rebuilds on every deploy/, 'and where the file actually is');
+  assert.match(text, /Attach a persistent disk/, 'with the first step to fix it');
+
+  const download = node.querySelector('a[href="/api/admin/export"]');
+  assert.ok(download, 'a copy can be taken immediately');
+  assert.match(download.textContent, /Download a copy now/);
+});
+
+test('the Setup tab shows where the records live and whether they survive', async () => {
+  const { navigate } = await import('../web/js/router.js');
+  await navigate('/admin');
+  await waitFor(() => document.querySelector('.admin-nav'), { label: 'admin nav' });
+
+  const setupTab = [...document.querySelectorAll('.admin-nav__item')].find((node) => /Setup/.test(node.textContent));
+  setupTab.click();
+  await waitFor(() => [...document.querySelectorAll('.card h3')].some((node) => /Where the records are stored/.test(node.textContent)), {
+    label: 'storage card',
+  });
+
+  const card = [...document.querySelectorAll('.card')].find((node) => /Where the records are stored/.test(node.querySelector('h3')?.textContent || ''));
+  assert.match(card.textContent, /Family records/);
+  assert.match(card.textContent, /Photographs/);
+  // The test server keeps its files in a temp folder, so the honest verdict is
+  // either one — what matters is that a verdict is stated, not implied.
+  assert.match(card.textContent, /survives a redeploy|erased on redeploy/);
+});
+
 test('no uncaught client errors occurred while rendering every page', () => {
   assert.deepEqual(errors, []);
 });
