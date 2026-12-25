@@ -23,12 +23,12 @@ services:
         value: The Pasarma Upadhyay Family
       - key: FAMILY_NAME
         value: Pasarma, Gopalganj, Bihar
-      # local = the JSON file on this server, which the free plan erases on every
-      # deploy. Set this to supabase (with SUPABASE_URL and
-      # SUPABASE_SERVICE_ROLE_KEY) so the records live in a database instead —
-      # see docs/SUPABASE.md. service-account + SPREADSHEET_ID also works.
+      # supabase = the records live in a Postgres database and the photographs in
+      # Storage, so a deploy cannot erase either. local = a JSON file on this
+      # server, which the free plan erases on every deploy; apps-script (Google
+      # Sheet) also works. See docs/SUPABASE.md.
       - key: SHEETS_MODE
-        value: local
+        value: supabase
       - key: LOCAL_DATA_FILE
         value: ./data/family.json
       - key: CONTRIBUTIONS_ENABLED
@@ -41,6 +41,16 @@ services:
       - key: CONTRIBUTIONS_AUTO_VERIFY
         value: "false"
       # Render asks for these on first deploy; they are never stored in Git.
+      # The two Supabase values are set in the dashboard and left alone here:
+      # `sync: false` stops a blueprint sync from blanking a working key.
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      # The bucket the gallery uploads to. Safe to set here: the SQL in
+      # docs/supabase-schema.sql creates a bucket with this name.
+      - key: SUPABASE_MEDIA_BUCKET
+        value: family-media
       - key: ADMIN_PASSWORD
         sync: false
       - key: FAMILY_ACCESS_CODE

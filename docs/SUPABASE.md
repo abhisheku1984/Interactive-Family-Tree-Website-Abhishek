@@ -122,17 +122,25 @@ that is how the records were lost in the first place.
 
 ## Status of the photographs
 
-Photographs are still stored on the website's server
-(`MEDIA_DIR`, default `data/media`), so **a deploy still erases the gallery**.
-The storage card says exactly that — *records safe, photographs on a temporary
-disk* — instead of pretending everything is fine.
+With `SUPABASE_MEDIA_BUCKET` set — the blueprint sets it to `family-media` —
+photographs live in **Supabase Storage** and the gallery survives a deploy just
+like the records do. The storage card then says **survives a redeploy** next to
+*Photographs* as well.
 
-Moving them to **Supabase Storage** is the next step; the code for it is not in
-this version. Until it lands:
+How it works, in one sentence: the bytes go into a **private** bucket, the
+caption and year go into a `media_items` table, and the site fetches the picture
+with the service key and streams it back, so a photo still has a plain URL like
+`/media/31f971ae5541.jpg` and nothing in the browser ever holds a Supabase key.
 
-* upload photos through **Admin → Media**, and keep the originals on your phone
-  or in Drive;
-* or use a paid Render disk for `MEDIA_DIR`, which keeps them today.
+Without the bucket name, photographs stay on the server's disk (`MEDIA_DIR`) and
+a deploy erases them — the storage card says so.
+
+### If the bucket is missing
+
+Open **Storage** in the Supabase dashboard. If `family-media` is not listed, run
+the SQL in `docs/supabase-schema.sql` again; its last block creates the bucket.
+Or click **New bucket**, name it exactly `family-media`, and leave **Public
+bucket** switched **off**.
 
 ## Moving away, if you ever want to
 
@@ -148,7 +156,8 @@ Nothing here is a one-way door.
 | What you see | What it means |
 | --- | --- |
 | *Supabase is not configured* | `SUPABASE_URL` or `SUPABASE_SERVICE_ROLE_KEY` is missing from the environment |
-| *Supabase rejected the key* | You copied the `anon` key, or a key from another project |
+| *Supabase rejected the key* | The key is not for this project, or it is a **publishable** (`sb_publishable_…`) or `anon` key. Use the **secret** key (`sb_secret_…`) or the legacy `service_role` one |
+| *Supabase rejected the key* after upgrading | Fixed in this version: a new `sb_secret_…` key is now sent on the `apikey` header only. Supabase refuses it as a bearer token because it is not a JWT. If you still see this, update the site and redeploy |
 | *Run the SQL in docs/supabase-schema.sql* | The tables do not exist yet (step 2) |
 | *The Supabase project is paused* | Restore it in the Supabase dashboard, then reload |
 | *Row N is no longer in the people table* | Someone deleted that row in Supabase while the page was open. Reload and edit again |

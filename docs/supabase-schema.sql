@@ -220,3 +220,37 @@ $$;
 revoke all on public.people from anon, authenticated;
 revoke all on public.relationships from anon, authenticated;
 revoke all on function public.replace_archive(jsonb, jsonb) from public, anon, authenticated;
+
+-- ===========================================================================
+-- The family album: one row per photograph or video, bytes in Storage.
+--
+-- Re-running this file is safe. If you already ran the earlier version, run it
+-- again to add this table and the bucket; nothing else changes.
+-- ===========================================================================
+
+create table if not exists public.media_items (
+  id text primary key,
+  file text not null unique,
+  kind text not null default 'photo',
+  caption text not null default '',
+  year text not null default '',
+  added_at timestamptz not null default now()
+);
+
+alter table public.media_items enable row level security;
+revoke all on public.media_items from anon, authenticated;
+
+comment on table public.media_items is 'Photos and video shown in the gallery. The bytes are in the family-media Storage bucket.';
+
+-- The bucket the site uploads to. Private: the site fetches the bytes with the
+-- service key and streams them back, so nothing is readable from the bucket's
+-- public URL and a photo URL is still just /media/<name>.
+do $$
+begin
+  insert into storage.buckets (id, name, public)
+  values ('family-media', 'family-media', false)
+  on conflict (id) do nothing;
+exception when others then
+  raise notice 'Could not create the family-media bucket from SQL (%). Create it by hand: Storage -> New bucket -> family-media -> Public bucket OFF.', sqlerrm;
+end;
+$$;

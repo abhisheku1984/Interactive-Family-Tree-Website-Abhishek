@@ -49,10 +49,26 @@ export function createMediaFileRouter(media) {
     '/media/:name',
     asyncHandler(async (req, res) => {
       if (!media) return res.status(404).end();
+
+      // Local store: a file on this disk. Supabase store: the bytes are fetched
+      // from the bucket, because nothing is on this disk to send.
       const file = await media.pathFor(req.params.name);
-      if (!file) return res.status(404).end();
-      res.setHeader('Cache-Control', 'public, max-age=86400');
-      res.sendFile(file);
+      if (file) {
+        res.setHeader('Cache-Control', 'public, max-age=86400');
+        res.sendFile(file);
+        return;
+      }
+
+      if (typeof media.readFile === 'function') {
+        const stored = await media.readFile(req.params.name);
+        if (!stored) return res.status(404).end();
+        res.setHeader('Content-Type', stored.contentType);
+        res.setHeader('Cache-Control', 'public, max-age=86400');
+        res.send(stored.body);
+        return;
+      }
+
+      res.status(404).end();
     }),
   );
 

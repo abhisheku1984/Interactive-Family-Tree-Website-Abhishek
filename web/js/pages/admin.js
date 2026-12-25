@@ -111,6 +111,14 @@ export async function renderAdmin({ main }) {
             icon('sync', { size: 15 }),
             'Sync now',
           ),
+          // On every tab, not buried in Setup: the one action that protects the
+          // family's records should never be more than one click away.
+          h(
+            'a',
+            { class: 'btn btn--ghost btn--small', href: '/api/admin/export', title: 'Download the whole archive as a JSON file' },
+            icon('download', { size: 15 }),
+            'Download backup',
+          ),
           h(
             'button',
             {

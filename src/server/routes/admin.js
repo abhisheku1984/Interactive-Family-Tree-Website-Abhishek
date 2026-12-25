@@ -14,11 +14,15 @@ export function createAdminRouter(repo) {
     '/export',
     asyncHandler(async (req, res) => {
       const data = await repo.exportData();
+      // A downloaded copy is meant to be everything, so it carries the changes
+      // waiting for approval as well as the records themselves. The import path
+      // reads only people and relationships, so this stays loadable.
+      const pending = req.app.locals.review ? await req.app.locals.review.list() : [];
       const stamp = new Date().toISOString().slice(0, 10);
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
       res.setHeader('Content-Disposition', `attachment; filename="family-archive-${stamp}.json"`);
       res.setHeader('Cache-Control', 'no-store');
-      res.send(`${JSON.stringify(data, null, 2)}\n`);
+      res.send(`${JSON.stringify({ ...data, pending }, null, 2)}\n`);
     }),
   );
 

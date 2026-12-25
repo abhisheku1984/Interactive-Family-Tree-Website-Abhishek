@@ -19,6 +19,7 @@ import { createStatusRouter } from './routes/status.js';
 import { createClientLogRouter } from './routes/clientLog.js';
 import { createGithubBackup, createBackupScheduler } from './lib/github.js';
 import { createMediaStore } from './media.js';
+import { createSupabaseMediaStore } from './mediaSupabase.js';
 import { createReviewStore } from './review.js';
 import { createMediaAdminRouter, createMediaFileRouter, createMediaPublicRouter } from './routes/media.js';
 import { createReviewAdminRouter } from './routes/review.js';
@@ -65,7 +66,20 @@ export function createApp({ repo }) {
 
   // Photos and video for the overview page. Created lazily by the store, so an
   // untouched gallery costs nothing on disk.
-  const media = config.media.enabled ? createMediaStore({ dir: config.media.dir, maxBytes: config.media.maxBytes, maxItems: config.media.maxItems }) : null;
+  // Photographs go to Supabase Storage when a bucket is configured for the
+  // project, and to the local folder otherwise. The gallery does not care which:
+  // both stores answer the same four calls.
+  const media = !config.media.enabled
+    ? null
+    : config.media.backend === 'supabase'
+      ? createSupabaseMediaStore({
+          url: config.supabase.url,
+          serviceRoleKey: config.supabase.serviceRoleKey,
+          bucket: config.supabase.mediaBucket,
+          maxBytes: config.media.maxBytes,
+          maxItems: config.media.maxItems,
+        })
+      : createMediaStore({ dir: config.media.dir, maxBytes: config.media.maxBytes, maxItems: config.media.maxItems });
 
   // Held changes, when approval is switched on. Without the queue a relative's
   // edit would either publish itself or vanish, so the store always exists.

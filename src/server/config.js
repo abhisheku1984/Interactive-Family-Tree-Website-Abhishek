@@ -237,6 +237,10 @@ export const config = Object.freeze({
   // The bytes live on this server's disk, next to the archive.
   media: Object.freeze({
     enabled: readBool('MEDIA_ENABLED', true),
+    // 'supabase' when a bucket is named: the photographs leave this server, so a
+    // deploy cannot erase the gallery. Read by storage.js to tell the truth in
+    // the admin storage card, and by app.js to pick the store.
+    backend: read('SUPABASE_MEDIA_BUCKET', '') && read('SUPABASE_URL', '') ? 'supabase' : 'local',
     dir: path.resolve(ROOT_DIR, read('MEDIA_DIR', './data/media')),
     maxBytes: Math.max(1024, readInt('MEDIA_MAX_KB', 8192)) * 1024,
     maxItems: Math.max(1, readInt('MEDIA_MAX_ITEMS', 300)),

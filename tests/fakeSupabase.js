@@ -9,13 +9,16 @@ import http from 'node:http';
 /** The key the fake accepts; the suites build their adapter with the same one. */
 export const FAKE_SERVICE_KEY = 'service-role-key-that-must-never-leak-into-a-message';
 
-function createFakeSupabase() {
+function createFakeSupabase({ serviceKey = FAKE_SERVICE_KEY } = {}) {
   const state = {
+    serviceKey,
     people: [],
     relationships: [],
     nextId: { people: 2, relationships: 2 },
+    media_items: [],
+    objects: new Map(), // storage path -> { body, contentType }
     calls: [],
-    mode: 'ok', // ok | paused | unauthorised | missing-table
+    mode: 'ok', // ok | paused | unauthorised | missing-table | no-bucket
     rejectUpdates: false,
   };
 
@@ -26,25 +29,62 @@ function createFakeSupabase() {
       res.end(JSON.stringify(payload));
     };
 
-    let body = '';
+    // Bytes, not a string: an uploaded photograph must survive the round trip
+    // exactly as it was sent, or this stand-in would hide a real corruption bug.
+    const chunks = [];
     req.on('data', (chunk) => {
-      body += chunk;
+      chunks.push(chunk);
     });
     req.on('end', () => {
-      state.calls.push({ method: req.method, path: url.pathname, query: url.searchParams.toString(), body });
+      const raw = Buffer.concat(chunks);
+      const body = raw.toString('utf8');
+      state.calls.push({ method: req.method, path: url.pathname, query: url.searchParams.toString(), body, bytes: raw.length });
 
       if (state.mode === 'paused') return send(540, { message: 'Project is paused' });
       if (state.mode === 'unauthorised') return send(401, { message: 'Invalid API key' });
-      if (req.headers.apikey !== FAKE_SERVICE_KEY || req.headers.authorization !== `Bearer ${FAKE_SERVICE_KEY}`) {
+      if (req.headers.apikey !== state.serviceKey) {
         return send(401, { message: 'Missing or invalid apikey' });
       }
+      // The real gateway parses a bearer token as a JWT. A new opaque
+      // `sb_secret_…` key is not a JWT, so sending one there is a 401 — the exact
+      // failure this stand-in exists to catch.
+      const bearer = String(req.headers.authorization || '');
+      if (bearer.startsWith('Bearer ') && state.serviceKey.startsWith('sb_')) {
+        return send(401, { message: 'Invalid JWT' });
+      }
       if (state.mode === 'missing-table') return send(404, { message: 'relation does not exist' });
+
+      // Storage: /storage/v1/object/<bucket>/<name>
+      if (url.pathname.startsWith('/storage/v1/object/')) {
+        if (state.mode === 'no-bucket') return send(404, { message: 'Bucket not found' });
+        const [, , , , bucket, ...rest] = url.pathname.split('/');
+        const name = rest.join('/');
+        if (bucket !== 'family-media') return send(404, { message: 'Bucket not found' });
+
+        if (req.method === 'POST') {
+          state.objects.set(name, { body: raw, contentType: req.headers['content-type'] });
+          return send(200, { Key: `family-media/${name}` });
+        }
+        if (req.method === 'GET') {
+          const object = state.objects.get(name);
+          if (!object) return send(404, { message: 'Object not found' });
+          res.writeHead(200, { 'content-type': object.contentType || 'application/octet-stream' });
+          return res.end(object.body);
+        }
+        if (req.method === 'DELETE') {
+          state.objects.delete(name);
+          return send(200, { message: 'removed' });
+        }
+        return send(405, { message: 'method not allowed' });
+      }
 
       const table = url.pathname.startsWith('/rest/v1/people')
         ? 'people'
         : url.pathname.startsWith('/rest/v1/relationships')
           ? 'relationships'
-          : null;
+          : url.pathname.startsWith('/rest/v1/media_items')
+            ? 'media_items'
+            : null;
 
       if (url.pathname === '/rest/v1/rpc/replace_archive' && req.method === 'POST') {
         const payload = JSON.parse(body);
@@ -61,13 +101,23 @@ function createFakeSupabase() {
       if (req.method === 'GET') return send(200, state[table]);
 
       if (req.method === 'POST') {
-        const rows = JSON.parse(body);
+        // PostgREST accepts one object or an array of them; the album sends one.
+        const payload = JSON.parse(body);
+        const rows = Array.isArray(payload) ? payload : [payload];
         const inserted = rows.map((row) => {
-          const record = { id: state.nextId[table]++, ...row };
+          // media_items carries its own text id; the person tables get a sequence.
+          const record = table === 'media_items' ? { ...row } : { id: state.nextId[table]++, ...row };
           state[table].push(record);
-          return { id: record.id };
+          return table === 'media_items' ? record : { id: record.id };
         });
         return send(201, inserted);
+      }
+
+      if (req.method === 'DELETE') {
+        const id = (url.searchParams.get('id') || '').replace('eq.', '');
+        const before = state[table].length;
+        state[table] = state[table].filter((row) => String(row.id) !== id);
+        return send(200, before === state[table].length ? [] : [{ id }]);
       }
 
       if (req.method === 'PATCH') {
